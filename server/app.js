@@ -49,6 +49,7 @@ import registerAlerts from './routes/alerts.js';
 import registerBodega from './routes/bodega.js';
 import registerLoginBanners from './routes/login-banners.js';
 import registerCargos from './routes/cargos.js';
+import registerIntegrations from './routes/integrations.js';
 import { requestEnded, requestStarted } from './lib/capacity.js';
 
 const SITE_ORIGINS = (process.env.HSEQ_SITE_ORIGINS ?? 'https://prevenzo.cl,https://www.prevenzo.cl').split(',').map((o) => o.trim()).filter(Boolean);
@@ -82,7 +83,7 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export function createApp({ db, dataDir, webDir, now = () => new Date() }) {
   const router = createRouter();
-  for (const register of [registerAuth, registerDashboard, registerFindings, registerPeople, registerCharlas, registerInspections, registerReports, registerAdmin, registerFiles, registerRiskmap, registerAccidents, registerNotifications, registerPlatform, registerIper, registerPermits, registerForms, registerSgi, registerPrograms, registerCommittee, registerKpi, registerFormCustom, registerTiles, registerSite, registerCapacity, registerContracts, registerBilling, registerAdvisor, registerSignup, registerCompliance, registerCoupons, registerTrash, registerTrial, registerEmergency, registerRiskplan, registerPush, registerAlerts, registerLoginBanners, registerCargos, registerBodega]) {
+  for (const register of [registerAuth, registerDashboard, registerFindings, registerPeople, registerCharlas, registerInspections, registerReports, registerAdmin, registerFiles, registerRiskmap, registerAccidents, registerNotifications, registerPlatform, registerIper, registerPermits, registerForms, registerSgi, registerPrograms, registerCommittee, registerKpi, registerFormCustom, registerTiles, registerSite, registerCapacity, registerContracts, registerBilling, registerAdvisor, registerSignup, registerCompliance, registerCoupons, registerTrash, registerTrial, registerEmergency, registerRiskplan, registerPush, registerAlerts, registerLoginBanners, registerCargos, registerBodega, registerIntegrations]) {
     register(router);
   }
   const webRoot = path.resolve(webDir);
@@ -153,7 +154,7 @@ export function createApp({ db, dataDir, webDir, now = () => new Date() }) {
     if (route.module && ![].concat(route.module).some((m) => hasModule({ modules: ctx.user.org_modules }, m))) {
       throw new HttpError(403, `Tu empresa no tiene habilitado el módulo "${MODULES[[].concat(route.module)[0]]}".`);
     }
-    if (WRITE_METHODS.has(req.method)) ctx.body = await readJson(req, route.auth ? MAX_JSON_BYTES : MAX_ANON_JSON_BYTES);
+    if (WRITE_METHODS.has(req.method)) ctx.body = await readJson(req, route.auth || route.ext ? MAX_JSON_BYTES : MAX_ANON_JSON_BYTES);
     // Cuerpo enviado en partes (hostings con límite de ~1 MB por envío): se arma aquí.
     if (ctx.user && ctx.body && typeof ctx.body.__chunked === 'string') ctx.body = assembleChunks(dataDir, ctx.user.id, ctx.body.__chunked);
 

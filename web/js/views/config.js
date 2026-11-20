@@ -22,6 +22,7 @@ const TABS = [
   ['docs', 'Documentos y EPP', () => op() && can('config.write')],
   ['templates', 'Formularios', () => op() && can('config.write')],
   ['notify', 'Avisos', () => op() && can('config.write') && hasModule('avisos')],
+  ['integrations', 'Integraciones', () => op() && can('config.write')],
   ['billing', 'Plan y pagos', () => op() && can('users.admin')],
   ['trash', '🗑️ Papelera', () => op() && can('config.write')],
   ['account', 'Mi cuenta', () => true],
@@ -383,6 +384,57 @@ const panels = {
         await busy(e.target, async () => {
           try { const r = await api.post('/api/notifications/run', {}); toast(`${r.created} aviso(s) nuevo(s), ${r.sent} enviado(s)${r.failed ? `, ${r.failed} con error` : ''}.`); window.dispatchEvent(new Event('hseq:notifications')); redraw(); } catch (err) { showError(err); }
         });
+      }
+    };
+  },
+
+  async integrations(body) {
+    const st = await api.get('/api/integrations/mantenpro');
+    let fresh = null; // la llave recién generada se muestra una sola vez
+    const ago = (iso) => (iso ? new Date(iso).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' }) : 'todavía no');
+    const draw = () => mount(body, html`<div class="grid g2e">
+      <section class="panel"><h2>MantenPro ${st.connected ? html`<span class="pill ok">conectado</span>` : html`<span class="pill mute">sin conectar</span>`}</h2>
+        <p class="hint">Conecta Prevenzo con MantenPro (mantenimiento de alumbrado público) para que trabajen juntos:</p>
+        <ul class="hint">
+          <li>MantenPro ve el semáforo de documentos de cada técnico (por RUT) y no deja asignar a quien tiene un documento obligatorio vencido.</li>
+          <li>La AST del turno se firma en la app de terreno de MantenPro y llega aquí, a Charlas y AST, con firmas y GPS.</li>
+          <li>Los riesgos que reportan los técnicos llegan como hallazgos, y las horas trabajadas del mes alimentan los índices.</li>
+        </ul>
+        <form class="form" id="mp-form">
+          <label for="mp-site">Obra donde quedan los registros de MantenPro<select id="mp-site" required>
+            ${st.sites.map((s) => html`<option value="${s.id}" ${st.site?.id === s.id ? 'selected' : ''}>${s.name}</option>`)}</select></label>
+          <div class="actions">
+            <button class="btn primary" type="submit">${st.connected ? 'Generar llave nueva' : 'Conectar MantenPro'}</button>
+            ${st.connected ? html`<button class="btn" type="button" id="mp-site-save">Guardar obra</button><button class="btn" type="button" id="mp-off">Desconectar</button>` : ''}
+          </div>
+        </form>
+        ${st.connected ? html`<p class="hint">Conectado desde ${ago(st.connected_at)} · último uso: ${ago(st.last_used_at)}.</p>` : ''}
+        ${fresh ? html`<div class="panel" style="margin-top:12px;border:2px solid var(--ok, #16a34a)">
+          <p><b>Llave para MantenPro</b> — cópiala ahora: por seguridad no se vuelve a mostrar.</p>
+          <p class="mono" style="word-break:break-all;user-select:all" id="mp-token">${fresh}</p>
+          <div class="actions"><button class="btn primary" type="button" id="mp-copy">Copiar llave</button></div>
+          <p class="hint">Pégala en MantenPro → Configuración → Integraciones → Prevenzo, junto con la dirección ${location.origin}.</p>
+        </div>` : ''}
+      </section></div>`);
+    draw();
+    body.onsubmit = async (e) => {
+      e.preventDefault();
+      if (st.connected && !(await ask('La llave actual deja de funcionar y habrá que pegar la nueva en MantenPro.', { title: '¿Generar una llave nueva?', confirmLabel: 'Generar' }))) return;
+      const r = await save($('button[type="submit"]', e.target), () => api.post('/api/integrations/mantenpro/connect', { site_id: $('#mp-site').value }));
+      if (r) { fresh = r.token; Object.assign(st, r); draw(); }
+    };
+    body.onclick = async (e) => {
+      if (e.target.id === 'mp-copy') {
+        try { await navigator.clipboard.writeText(fresh); toast('Llave copiada.'); } catch { toast('Selecciona la llave y cópiala a mano.'); }
+      }
+      if (e.target.id === 'mp-site-save') {
+        const r = await save(e.target, () => api.put('/api/integrations/mantenpro', { site_id: $('#mp-site').value }), 'Obra guardada.');
+        if (r) { Object.assign(st, r); draw(); }
+      }
+      if (e.target.id === 'mp-off') {
+        if (!(await ask('MantenPro dejará de ver los documentos y de enviar AST y hallazgos hasta que lo conectes de nuevo.', { title: '¿Desconectar MantenPro?', confirmLabel: 'Desconectar', danger: true }))) return;
+        const r = await save(e.target, () => api.del('/api/integrations/mantenpro'), 'MantenPro desconectado.');
+        if (r) { fresh = null; Object.assign(st, r); draw(); }
       }
     };
   },

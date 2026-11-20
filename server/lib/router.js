@@ -9,7 +9,7 @@ export function createRouter() {
         keys.push(key);
         return '([^/]+)';
       });
-      routes.push({ method, re: new RegExp(`^${source}$`), keys, auth: opts.auth !== false, perm: opts.perm ?? null, module: opts.module ?? null, platform: opts.platform === true, raw: opts.raw === true, handler });
+      routes.push({ method, re: new RegExp(`^${source}$`), keys, auth: opts.auth !== false, perm: opts.perm ?? null, module: opts.module ?? null, platform: opts.platform === true, raw: opts.raw === true, ext: opts.ext === true, handler });
     },
     match(method, pathname) {
       for (const route of routes) {
