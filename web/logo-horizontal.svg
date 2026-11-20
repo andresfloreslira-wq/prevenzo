@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 110" role="img" aria-label="Prevenzo, prevención que se ve. Un producto de AFL Solutions">
+  <g transform="translate(6 7)">
+    <path d="M48 5 12 19v27c0 22 15 38 36 45 21-7 36-23 36-45V19z" fill="#1c5a4c" stroke="#4cc3a0" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M27 47a21 21 0 0 1 42 0z" fill="#f28c28"/>
+    <rect x="21" y="45" width="54" height="8" rx="4" fill="#f28c28"/>
+    <rect x="44.5" y="26" width="7" height="21" rx="2" fill="#c96f0c"/>
+    <path d="M34 66l10 10 20-23" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="118" y="62" font-family="'Barlow Condensed',Bahnschrift,'Arial Narrow',sans-serif" font-weight="700" font-size="58" letter-spacing="5" fill="#1c5a4c" textLength="292" lengthAdjust="spacingAndGlyphs">PREVENZO</text>
+  <text x="120" y="84" font-family="'IBM Plex Sans','Segoe UI',sans-serif" font-weight="600" font-size="15" fill="#f28c28">Prevención que se ve.</text>
+  <text x="120" y="102" font-family="'IBM Plex Mono',Consolas,monospace" font-size="10.5" letter-spacing="1" fill="#5b6b66">un producto de AFL Solutions</text>
+</svg>

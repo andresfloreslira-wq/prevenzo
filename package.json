@@ -1,0 +1,15 @@
+{
+  "name": "hseq-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sistema de gestión HSEQ para prevencionistas de riesgos",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server/index.js",
+    "seed": "node server/seed.js",
+    "init-org": "node server/init-org.js",
+    "superadmin": "node server/superadmin.js",
+    "test": "node --test \"test/*.test.js\""
+  }
+}
