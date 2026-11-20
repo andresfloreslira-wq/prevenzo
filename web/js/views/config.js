@@ -413,7 +413,7 @@ const panels = {
           <p><b>Llave para MantenPro</b> — cópiala ahora: por seguridad no se vuelve a mostrar.</p>
           <p class="mono" style="word-break:break-all;user-select:all" id="mp-token">${fresh}</p>
           <div class="actions"><button class="btn primary" type="button" id="mp-copy">Copiar llave</button></div>
-          <p class="hint">Pégala en MantenPro → Configuración → Integraciones → Prevenzo, junto con la dirección ${location.origin}.</p>
+          <p class="hint">Pégala en MantenPro → Empresa (menú de la empresa, arriba) → sección «Prevenzo», junto con la dirección ${location.origin}.</p>
         </div>` : ''}
       </section></div>`);
     draw();
