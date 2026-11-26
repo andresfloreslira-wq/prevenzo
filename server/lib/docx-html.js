@@ -197,6 +197,13 @@ export function docxToHtml(buf, { title = 'Documento', refs = false, fragment = 
   const footer = part('footer');
   const main = renderBlock({ children: body.children.filter((c) => c.name !== 'w:sectPr') }, docRels, true);
   const pageW = twipToPt(pgW);
+  // En Word el encabezado va a la distancia «w:header» del borde y el texto parte en el margen superior, que ya lo incluye.
+  // Aquí el encabezado se dibuja antes del texto, así que el margen de arriba es solo esa distancia (sin hoja en blanco).
+  const tw = (name, def) => twipToPt(Number(attr(mar, name) ?? def));
+  const hasHdr = header.replace(/<[^>]*>|&nbsp;|\s/g, '') !== '' || /<img|<table/i.test(header);
+  const hasFtr = footer.replace(/<[^>]*>|&nbsp;|\s/g, '') !== '' || /<img|<table/i.test(footer);
+  const padTop = hasHdr ? Math.min(tw('w:header', 708), tw('w:top', 720)) : tw('w:top', 720);
+  const padBottom = hasFtr ? Math.min(tw('w:footer', 708), tw('w:bottom', 720)) : tw('w:bottom', 720);
   if (fragment) {
     return `<div class="docpage" style="width:${pageW.toFixed(1)}pt;padding:24pt ${twipToPt(mr).toFixed(1)}pt 24pt ${twipToPt(ml).toFixed(1)}pt"><div class="hdr">${header}</div>${main}<div class="ftr">${footer}</div></div>`;
   }
@@ -208,12 +215,12 @@ export function docxToHtml(buf, { title = 'Documento', refs = false, fragment = 
 body{margin:0;background:#e9edeb;font:10pt Arial,Helvetica,sans-serif;color:#000}
 .bar{position:sticky;top:0;background:#1c5a4c;color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between;font:14px system-ui,sans-serif;z-index:2}
 .bar button{padding:8px 14px;border:0;border-radius:4px;background:#f28c28;color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer}
-.page{width:${pageW.toFixed(1)}pt;max-width:100%;margin:16px auto;background:#fff;padding:${twipToPt(Number(attr(mar, 'w:top') ?? 720)).toFixed(1)}pt ${twipToPt(mr).toFixed(1)}pt ${twipToPt(Number(attr(mar, 'w:bottom') ?? 720)).toFixed(1)}pt ${twipToPt(ml).toFixed(1)}pt;box-shadow:0 2px 10px rgba(0,0,0,.15)}
+.page{width:${pageW.toFixed(1)}pt;max-width:100%;margin:16px auto;background:#fff;padding:${padTop.toFixed(1)}pt ${twipToPt(mr).toFixed(1)}pt ${padBottom.toFixed(1)}pt ${twipToPt(ml).toFixed(1)}pt;box-shadow:0 2px 10px rgba(0,0,0,.15)}
 .page p{margin:0;line-height:1.15;min-height:1em}
 td{padding:1.5pt 4pt;overflow-wrap:anywhere}
 td p{margin:0}
 .hdr{margin-bottom:10pt}.ftr{margin-top:10pt}
-@media print{body{background:#fff}.bar{display:none}.page{margin:0;box-shadow:none;width:auto;padding:0}@page{size:${pageW.toFixed(0)}pt ${twipToPt(Number(attr(kid(sect, 'w:pgSz'), 'w:h') ?? 16838)).toFixed(0)}pt;margin:${twipToPt(Number(attr(mar, 'w:top') ?? 720) / 2).toFixed(0)}pt ${twipToPt(mr).toFixed(0)}pt}}
+@media print{body{background:#fff}.bar{display:none}.page{margin:0;box-shadow:none;width:auto;padding:0}@page{size:${pageW.toFixed(0)}pt ${twipToPt(Number(attr(kid(sect, 'w:pgSz'), 'w:h') ?? 16838)).toFixed(0)}pt;margin:${padTop.toFixed(0)}pt ${twipToPt(mr).toFixed(0)}pt ${padBottom.toFixed(0)}pt}}
 </style></head><body>
 <div class="bar"><span>${esc(title)}</span><button id="print" type="button">Imprimir o guardar como PDF</button></div>
 <div class="page"><div class="hdr">${header}</div>${main}<div class="ftr">${footer}</div></div>
