@@ -71,10 +71,27 @@ export async function openEditor(base, id, onChange = () => {}, templates = []) 
   const paint = () => {
     mount(drawer, html`${closeButton}<h3>${d.name}</h3>
       <div class="hint">${KIND[d.kind]}${d.code ? ` · ${d.code}` : ''}</div>
-      <p class="hint">Las etiquetas verdes muestran dónde va cada dato. <b>Toca cualquier celda</b> para asignarle otro dato o quitarlo. Los textos «entre comillas» son solo de muestra.</p>
+      ${d.guide ? html`<p class="hint">Así sale una AST llenada en terreno (ejemplo). <b>No hay nada que asignar:</b> Prevenzo ubica cada casilla y cada dato por su texto.</p>`
+        : html`<p class="hint">Las etiquetas verdes muestran dónde va cada dato. <b>Toca cualquier celda</b> para asignarle otro dato o quitarlo. Los textos «entre comillas» son solo de muestra.</p>`}
       <div class="form-editor">
         <div class="docwrap">${raw(d.preview_html)}</div>
-        <aside>
+        ${d.guide ? html`<aside>
+          <div class="banner ok">✅ <b>Lo llena la AST guiada</b> · ${d.guide.name}</div>
+          <h2 class="hint" style="margin-top:12px">Se llena solo</h2>
+          <ul class="fieldlist">
+            <li><b>Datos del trabajo</b> <span class="hint">fecha, hora, OT, dirección, poste, patente, supervisor, turno y clima</span></li>
+            <li><b>Casillas</b> <span class="hint">tipo de trabajo, condiciones del lugar y EPP</span></li>
+            <li><b>Riesgos</b> <span class="hint">cada riesgo marcado con sus medidas de control</span></li>
+            <li><b>Verificación</b> <span class="hint">SÍ, NO o N/A de cada pregunta</span></li>
+            <li><b>Pasos de la tarea</b> <span class="hint">se agregan filas si faltan</span></li>
+            <li><b>Detenerse</b> <span class="hint">motivo, lo corregido y quién autoriza reanudar</span></li>
+            <li><b>Cuadrilla</b> <span class="hint">nombre, RUT, cargo y firma de cada persona</span></li>
+          </ul>
+          <div class="actions" style="margin-top:14px;flex-wrap:wrap">
+            ${base === '/api/forms' ? html`<a class="btn primary" href="${base}/${id}/sample" target="_blank" rel="noopener">👁️ Vista previa (PDF)</a>
+            <a class="btn" href="${base}/${id}/original">Descargar original</a>` : ''}
+          </div>
+        </aside>` : html`<aside>
           <h2 class="hint">Campos (${mapping.fields.length})</h2>
           <ul class="fieldlist">${mapping.fields.map((f) => html`<li><b>${keyLabel(f.key)}</b> <span class="hint mono">${f.label ? `junto a "${f.label.slice(0, 30)}"` : `celda ${f.at.t}.${f.at.r}.${f.at.c}`}</span></li>`)}</ul>
           ${mapping.attendees ? html`<p class="hint">Tabla de asistentes: ${mapping.attendees.rows.length} fila(s) en el formato; si hay más personas se agregan filas iguales.</p>` : ''}
@@ -90,7 +107,7 @@ export async function openEditor(base, id, onChange = () => {}, templates = []) 
             <button class="btn" type="button" id="fe-ai" title="Usa IA para proponer los campos de formatos poco comunes">Detectar campos con IA</button>
             ${base === '/api/forms' ? html`<a class="btn" href="${base}/${id}/original">Descargar original</a>` : ''}
           </div>
-        </aside>
+        </aside>`}
       </div>`);
   };
   paint();
@@ -98,6 +115,8 @@ export async function openEditor(base, id, onChange = () => {}, templates = []) 
   // Asignar un dato a la celda tocada.
   drawer.addEventListener('click', async (e) => {
     const td = e.target.closest('td[data-ref]');
+    // Formato que llena la AST guiada: no hay celdas que asignar.
+    if (td && drawer.contains(td) && d.guide) return;
     if (td && drawer.contains(td)) {
       const [t, r, c] = td.dataset.ref.split('.').map(Number);
       const current = mapping.fields.find((f) => f.at.t === t && f.at.r === r && f.at.c === c);

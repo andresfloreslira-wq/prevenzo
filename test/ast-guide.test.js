@@ -204,6 +204,14 @@ test('el formato Word de la AST se descarga lleno y su vista previa muestra una 
   assert.doesNotMatch(plain(html), /☒ Montaje/);
   const docx = await sup.get(`/api/forms/${up.json.id}/fill?charla=${id}&format=docx`);
   assert.equal(docx.status, 200);
+  // Campos sueltos mal asignados (p. ej. por la IA) no pisan lo que escribe la guía; el editor avisa que lo llena la guía.
+  const det = (await admin.get(`/api/forms/${up.json.id}`)).json;
+  assert.equal(det.guide.key, 'alumbrado');
+  const patch = await admin.patch(`/api/forms/${up.json.id}`, { mapping: { ...det.mapping, fields: [...det.mapping.fields, { key: 'comentarios', label: '', at: { t: 0, r: 0, c: 1 } }] } });
+  assert.equal(patch.status, 200, patch.text);
+  const again = await sup.get(`/api/forms/${up.json.id}/fill?charla=${id}`);
+  assert.match(plain(again), /N° OT \/ FOLIO MANDANTE\s*OT-1234/);
+  assert.doesNotMatch(plain(again), /Antes de iniciar/);
   const sample = await admin.get(`/api/forms/${up.json.id}/sample`);
   assert.equal(sample.status, 200, sample.text);
   assert.match(plain(sample), /☒ Mantención \/ recambio de luminaria/);

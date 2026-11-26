@@ -113,16 +113,29 @@ function previewData(mapping) {
   };
 }
 
+// Formato de AST de una empresa con la AST guiada activa: lo llena la guía (casillas, medidas, pasos y firmas), no el mapeo de campos.
+const guideFor = (ctx, orgId, form) => (form.kind === 'ast' ? guideOf(astTemplate(ctx.db, orgId)) : null);
+// Datos de ejemplo para mostrar el formato lleno: con guía, una AST de ejemplo marcada tal como saldrá desde terreno.
+function sampleData(form, guide) {
+  if (!guide) return previewData(form.mapping);
+  return { fields: {}, marks: [], attendees: form.mapping.attendees ? [{ name: '«Nombre»', rut: '«RUT»', cargo: '«Cargo»', empresa: '«Empresa»' }] : [],
+    guide: guideDocData(guide, guideSample(guide), { emitter: '«Supervisor»', signature: null, date: '«Fecha»', start: '08:30', end: null, authorizer: null }) };
+}
+
 export function formDetail(ctx, orgId, id) {
   const form = loadForm(ctx.db, orgId, id);
   const buf = fileOf(ctx, form);
   const outline = analyzeDocx(buf).outline;
+  const guide = guideFor(ctx, orgId, form);
   const labels = {};
-  for (const f of form.mapping.fields) labels[`${f.at.t}.${f.at.r}.${f.at.c}`] = FIELD_DEFS[f.key.replace(/_\d+$/, '').replace(/^firma.*/, 'firma')]?.label ?? f.key;
-  for (const m of form.mapping.marks) labels[`${m.at.t}.${m.at.r}.${m.at.c}`] = 'X';
-  const filled = fillDocx(buf, form.mapping, previewData(form.mapping));
+  if (!guide) {
+    for (const f of form.mapping.fields) labels[`${f.at.t}.${f.at.r}.${f.at.c}`] = FIELD_DEFS[f.key.replace(/_\d+$/, '').replace(/^firma.*/, 'firma')]?.label ?? f.key;
+    for (const m of form.mapping.marks) labels[`${m.at.t}.${m.at.r}.${m.at.c}`] = 'X';
+  }
+  const filled = fillDocx(buf, form.mapping, sampleData(form, guide));
   return {
     ...summary(form),
+    guide: guide ? { key: guide.key, name: guide.name } : null,
     mapping: form.mapping,
     outline,
     field_defs: Object.fromEntries(Object.entries(FIELD_DEFS).map(([k, d]) => [k, d.label])),
@@ -220,10 +233,11 @@ function charlaData(ctx, charlaId, form) {
       prevention: ['prevencionista', 'admin_org'].includes(ctx.db.prepare('SELECT role FROM users WHERE id = ?').get(ast.authorized_by)?.role),
     } : null,
   }) : null;
+  // Con guía, cada dato va en el recuadro de su etiqueta: los campos sueltos del mapeo (lugar, comentarios…) no se escriben encima.
   return {
     name: `${form.code ?? 'Registro'} ${c.topic}`.slice(0, 80),
     data: {
-      fields, marks: form.mapping.rules?.[c.kind] ?? [], ...(guide ? { guide } : {}),
+      fields: guide ? {} : fields, marks: guide ? [] : (form.mapping.rules?.[c.kind] ?? []), ...(guide ? { guide } : {}),
       attendees: people.map((p) => ({ name: p.full_name, rut: formatRut(p.rut), cargo: p.job_title ?? '', empresa: org.name, firma: p.signature_png })),
     },
   };
@@ -397,11 +411,9 @@ export default function register(router) {
   // y marca la X de cada pregunta del checklist en la columna "SI / Cumple".
   router.add('GET', '/api/forms/:id/sample', { ...M, perm: 'config.write' }, (ctx) => {
     const form = loadForm(ctx.db, ctx.user.org_id, ctx.params.id);
-    const data = previewData(form.mapping);
-    // Formato de AST con la guía activa: se muestra con una AST de ejemplo marcada, tal como saldrá desde terreno.
-    const guide = form.kind === 'ast' ? guideOf(astTemplate(ctx.db, ctx.user.org_id)) : null;
-    if (guide) data.guide = guideDocData(guide, guideSample(guide), { emitter: '«Supervisor»', signature: null, date: data.fields.fecha ? null : '«Fecha»', start: '08:30', end: null, authorizer: null });
-    else data.answers = (form.mapping.checklist?.items ?? []).map((it) => ({ num: it.num, answer: 'si' }));
+    const guide = guideFor(ctx, ctx.user.org_id, form);
+    const data = sampleData(form, guide);
+    if (!guide) data.answers = (form.mapping.checklist?.items ?? []).map((it) => ({ num: it.num, answer: 'si' }));
     const filled = fillDocx(fileOf(ctx, form), form.mapping, data);
     return new Reply(200, docxToHtml(filled, { title: `Vista previa · ${form.name}` }), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   });
