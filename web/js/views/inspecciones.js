@@ -121,9 +121,13 @@ async function openChecklist({ inspectionId = null, siteId, templateId }, onDone
 
   const drawer = openDrawer(html`
     ${closeButton}<h3>${template.name}</h3><div class="hint">${site?.name ?? ''}</div>
+    <div class="chk-rail" aria-live="polite">
+      <div class="chk-n"><span><b id="chk-done">0</b> de ${template.items.length} respondidas<span id="chk-bad"></span></span><button class="linkbtn" type="button" id="chk-next">Ir al pendiente ↓</button></div>
+      <div class="chk-ticks" aria-hidden="true">${template.items.map(() => html`<i></i>`)}</div>
+    </div>
     <form class="form" id="check-form">
-      ${template.items.map((it) => html`<div class="qa" data-item="${it.id}">
-        <div class="q">${it.text}</div>
+      ${template.items.map((it, n) => html`<div class="qa" data-item="${it.id}">
+        <div class="q"><span class="qn">${n + 1}</span><span>${it.text}</span></div>
         <div class="seg">
           <label><input type="radio" name="r-${it.id}" value="cumple">Cumple</label>
           <label class="no"><input type="radio" name="r-${it.id}" value="no_cumple">No cumple</label>
@@ -140,23 +144,53 @@ async function openChecklist({ inspectionId = null, siteId, templateId }, onDone
         </div>
       </div>`)}
       ${areaDatalist()}
-      <div data-gps-slot></div>
-      <button class="btn primary" type="submit">Guardar inspección</button>
+      <div class="chk-save">
+        <div data-gps-slot></div>
+        <button class="btn primary" type="submit" id="chk-submit">Guardar inspección</button>
+      </div>
     </form>`);
 
   // GPS de la inspección (lo heredan sus hallazgos y fotos); sin GPS se guarda igual.
   const gps = startGps(drawer);
   mount($('[data-gps-slot]', drawer), gps.line());
 
+  // Cinta de avance: una marca por punto (verde cumple, rojo no cumple, gris no aplica) y cuántos faltan.
+  const cards = $$('.qa', drawer);
+  const ticks = $$('.chk-ticks i', drawer);
+  const pending = () => cards.filter((c) => !c.querySelector('input[type="radio"]:checked'));
+  const refresh = () => {
+    let bad = 0;
+    cards.forEach((c, i) => {
+      const v = c.querySelector('input[type="radio"]:checked')?.value;
+      ticks[i].className = v === 'cumple' ? 'ok' : v === 'no_cumple' ? 'no' : v === 'na' ? 'na' : '';
+      c.classList.toggle('done', Boolean(v));
+      if (v) c.classList.remove('miss');
+      if (v === 'no_cumple') bad += 1;
+    });
+    const left = pending().length;
+    $('#chk-done', drawer).textContent = String(cards.length - left);
+    $('#chk-bad', drawer).textContent = bad ? ` · ${bad} no cumple` : '';
+    $('#chk-next', drawer).hidden = left === 0;
+    $('#chk-submit', drawer).textContent = left ? `Guardar inspección (faltan ${left})` : 'Guardar inspección';
+  };
+  const goPending = (mark) => {
+    const list = pending();
+    if (mark) list.forEach((c) => c.classList.add('miss'));
+    list[0]?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
+  $('#chk-next', drawer).addEventListener('click', () => goPending(false));
+  refresh();
+
   drawer.addEventListener('change', (e) => {
     if (!e.target.name?.startsWith('r-')) return;
     e.target.closest('.qa').querySelector('[data-extra]').hidden = e.target.value !== 'no_cumple';
+    refresh();
   });
 
   $('#check-form', drawer).addEventListener('submit', async (e) => {
     e.preventDefault();
     const missing = template.items.filter((it) => !$(`input[name="r-${it.id}"]:checked`, drawer));
-    if (missing.length) { toast(`Faltan ${missing.length} punto(s) por responder.`, 'err'); return; }
+    if (missing.length) { goPending(true); toast(`Faltan ${missing.length} punto(s) por responder: quedaron marcados en rojo.`, 'err'); return; }
     await busy($('button[type="submit"]', e.target), async () => {
       try {
         const answers = [];

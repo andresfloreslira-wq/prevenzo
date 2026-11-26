@@ -1,4 +1,4 @@
-import { $, $$, html, mount } from './util.js';
+import { $, $$, html, mount, raw } from './util.js';
 import { ApiError, NetworkError, api, cachedGet, clearCache } from './api.js';
 import { can, canAny, hasModule, resetState, state } from './state.js';
 import { clearQueue, flush, pendingCount } from './offline.js';
@@ -105,8 +105,62 @@ function renderLogin() {
   resetState();
   clearCache(); // lo guardado para uso sin señal pertenece a la sesión anterior
   closeDrawer();
+  document.body.classList.remove('has-tabbar', 'menu-open');
   login.render($('#root'), start);
 }
+
+// Menú del celular: lo abren el botón de arriba o la pestaña «Menú» de la barra inferior.
+function setMenu(on) {
+  document.body.classList.toggle('menu-open', on);
+  $('#menu-toggle')?.setAttribute('aria-expanded', String(on));
+  $('#tab-menu')?.setAttribute('aria-expanded', String(on));
+  if (on) $('.side')?.scrollTo(0, 0);
+}
+
+// Barra inferior del celular: lo de todos los días en terreno, a un toque del pulgar.
+const TAB_ICONS = {
+  inicio: '<path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10v9h11v-9"/>',
+  hallazgos: '<path d="M12 4 3 19.5h18L12 4Z"/><path d="M12 10v4.5"/><path d="M12 17.2v.3"/>',
+  inspecciones: '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5"/><path d="m8.5 12.5 2.3 2.3 4.7-4.8"/>',
+  charlas: '<circle cx="9" cy="9" r="3"/><path d="M3.5 19c.6-3 2.7-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><path d="M16 6.5a3 3 0 0 1 0 5.5"/><path d="M17.5 14.8c1.7.6 2.7 2 3 4.2"/>',
+  menu: '<path d="M4.5 7h15"/><path d="M4.5 12h15"/><path d="M4.5 17h15"/>',
+};
+const tabIcon = (k) => raw(`<svg viewBox="0 0 24 24" aria-hidden="true">${TAB_ICONS[k]}</svg>`);
+function tabbarHtml() {
+  if (state.org?.is_platform || state.platform) return '';
+  const home = hasModule('asesor') && allowed('clientes') ? 'clientes' : 'inicio';
+  const tabs = [[home, 'Inicio', 'inicio'], ['hallazgos', 'Hallazgos', 'hallazgos'], ['inspecciones', 'Checklist', 'inspecciones'], ['charlas', 'Charlas', 'charlas']].filter(([r]) => allowed(r));
+  if (tabs.length < 2) return '';
+  return html`<nav class="tabbar" id="tabbar" aria-label="Accesos de terreno">
+    ${tabs.map(([r, label, icon]) => html`<a href="#/${r}" data-route="${r}">${tabIcon(icon)}<span>${label}</span></a>`)}
+    <button type="button" id="tab-menu" class="tb-menu" aria-expanded="false" aria-controls="nav">${tabIcon('menu')}<span>Menú</span></button>
+  </nav>`;
+}
+
+// Celular: las tablas de listas se muestran como tarjetas; cada celda lleva el nombre de su columna.
+function labelTables() {
+  for (const t of document.querySelectorAll('.tw > table')) {
+    const head = t.tHead?.rows;
+    if (!head || head.length !== 1 || head[0].querySelector('[colspan],[rowspan]')) { t.dataset.cards = '0'; continue; }
+    const labels = [...head[0].cells].map((c) => c.textContent.replace(/\s+/g, ' ').trim());
+    if (labels.length < 2 || labels.length > 10) { t.dataset.cards = '0'; continue; }
+    for (const tb of t.tBodies) {
+      for (const r of tb.rows) {
+        if (r.dataset.lb) continue;
+        r.dataset.lb = '1';
+        if (r.cells.length !== labels.length) { r.classList.add('row-full'); continue; }
+        [...r.cells].forEach((c, i) => { if (labels[i]) c.dataset.label = labels[i]; });
+      }
+    }
+    t.dataset.cards = '1';
+  }
+}
+let labelQueued = false;
+new MutationObserver(() => {
+  if (labelQueued) return;
+  labelQueued = true;
+  requestAnimationFrame(() => { labelQueued = false; labelTables(); });
+}).observe(document.body, { childList: true, subtree: true });
 
 function renderShell() {
   const sites = state.sites.filter((s) => s.active);
@@ -126,7 +180,7 @@ function renderShell() {
             ${sites.map((s) => html`<option value="${s.id}" ${s.id === state.siteFilter ? 'selected' : ''}>${s.name}</option>`)}
           </select>
         </div>
-        <button class="bell" id="bell" type="button" aria-label="Avisos"><span aria-hidden="true">🔔</span> Avisos <b id="bell-n" hidden></b></button>
+        <button class="bell" id="bell" type="button" aria-label="Avisos"><span aria-hidden="true">🔔</span><span class="bell-l">Avisos</span><b id="bell-n" hidden></b></button>
         <div class="userchip">
           <a href="#/usuario" title="Ver mi perfil" style="color:inherit;text-decoration:none"><b>${state.me.full_name}</b> <span aria-hidden="true">👤</span><br>${state.me.email}</a>
           <span class="links"><a class="linkbtn" href="/manuales/${state.platform ? 'superadmin' : 'usuario'}.html" target="_blank" rel="noopener">📘 Manual</a> · <button class="linkbtn" id="logout" type="button">Cerrar sesión</button></span>
@@ -136,9 +190,15 @@ function renderShell() {
         <div id="banner"></div>
         <div id="view"></div>
       </main>
+      ${tabbarHtml()}
     </div>`);
-  $('#menu-toggle').addEventListener('click', (e) => { const on = document.body.classList.toggle('menu-open'); e.currentTarget.setAttribute('aria-expanded', String(on)); });
-  $('#nav').addEventListener('click', (e) => { if (e.target.closest('a')) document.body.classList.remove('menu-open'); });
+  document.body.classList.toggle('has-tabbar', Boolean($('#tabbar')));
+  $('#tabbar')?.addEventListener('click', (e) => {
+    if (e.target.closest('#tab-menu')) { setMenu(!document.body.classList.contains('menu-open')); return; }
+    if (e.target.closest('a')) setMenu(false);
+  });
+  $('#menu-toggle').addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
+  $('#nav').addEventListener('click', (e) => { if (e.target.closest('a')) setMenu(false); });
   $('#nav').addEventListener('toggle', (e) => {
     const d = e.target.closest?.('details[data-group]'); if (!d) return;
     const set = new Set(openGroups()); if (d.open) set.add(d.dataset.group); else set.delete(d.dataset.group);
