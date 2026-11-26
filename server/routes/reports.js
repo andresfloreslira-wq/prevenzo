@@ -131,6 +131,20 @@ ${items.map((it, k) => {
   return htmlReply(reportPage({ org: orgOf(ctx), title: 'Registro de inspección', subtitle: `${i.template_name} · ${i.site_name}`, body, client: clientOf(ctx, i.site_id) }));
 }
 
+// Vista previa de un checklist en blanco con el diseño de Prevenzo (cuando no tiene un Word propio como formato).
+function templatePreview(ctx) {
+  const t = ctx.db.prepare('SELECT name, items_json FROM templates WHERE id = ? AND org_id = ?').get(ctx.params.id, ctx.user.org_id);
+  if (!t) throw new HttpError(404, 'El checklist no existe.');
+  const items = JSON.parse(t.items_json);
+  const SEV = { critico: 'Crítico', grave: 'Grave', leve: 'Leve' };
+  const box = '<span style="display:inline-block;width:12px;height:12px;border:1px solid #333;vertical-align:-2px"></span>';
+  const body = `<div class="meta"><div><b>Checklist</b>${esc(t.name)}</div><div><b>Obra</b>&nbsp;</div><div><b>Fecha y hora</b>&nbsp;</div><div><b>Inspector</b>&nbsp;</div></div>
+<table><thead><tr><th>#</th><th>Punto de verificación</th><th>Criticidad</th><th>Cumple</th><th>No cumple</th><th>N/A</th><th>Observación</th></tr></thead><tbody>
+${items.map((it, k) => `<tr><td>${k + 1}</td><td>${esc(it.text)}</td><td>${esc(SEV[it.severity] ?? '')}</td><td style="text-align:center">${box}</td><td style="text-align:center">${box}</td><td style="text-align:center">${box}</td><td style="min-width:120px"></td></tr>`).join('')}</tbody></table>
+<table style="margin-top:40px"><tbody><tr><td style="border:0;padding-top:40px;border-top:1px solid #333;width:45%">Firma inspector</td><td style="border:0;width:10%"></td><td style="border:0;padding-top:40px;border-top:1px solid #333;width:45%">Firma responsable del área</td></tr></tbody></table>`;
+  return htmlReply(reportPage({ org: orgOf(ctx), title: 'Registro de inspección', subtitle: `${t.name} · vista previa`, body }));
+}
+
 // Formato de entrega de EPP del trabajador: una hoja tipo bitácora, cada entrega con su firma (opcional ?from=&to=).
 function eppReport(ctx) {
   const scope = scopeClause(ctx, 'w.site_id');
@@ -349,4 +363,5 @@ export default function register(router) {
   router.add('GET', '/api/reports/epp-bitacora', { perm: 'people.read' }, eppBitacoraReport);
   router.add('GET', '/api/reports/ficha/:workerId', { perm: 'people.read' }, fichaReport);
   router.add('GET', '/api/reports/inspeccion/:id', { perm: 'inspections.read' }, inspectionReport);
+  router.add('GET', '/api/reports/plantilla/:id', { perm: 'config.write' }, templatePreview);
 }

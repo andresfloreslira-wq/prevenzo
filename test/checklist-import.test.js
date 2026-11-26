@@ -92,3 +92,12 @@ test('el nombre no arrastra código, versión ni fecha del encabezado', async ()
   const r = await checklistFromDocx(d, 'x.docx');
   assert.equal(r.name, 'FORMATO AUTOCHEQUEO DE VEHÍCULO LIVIANO');
 });
+
+test('vista previa de un checklist sin Word propio: diseño de Prevenzo con sus preguntas', async () => {
+  const t = app.db.prepare("SELECT id, items_json FROM templates WHERE org_id = (SELECT org_id FROM users WHERE email = 'admin@demo.hseq.cl') LIMIT 1").get();
+  const r = await admin.get(`/api/reports/plantilla/${t.id}`);
+  assert.equal(r.status, 200);
+  assert.ok(r.text.includes(JSON.parse(t.items_json)[0].text.replace(/&/g, '&amp;').slice(0, 20)));
+  assert.equal((await sup.get(`/api/reports/plantilla/${t.id}`)).status, 403);
+  assert.equal((await admin.get('/api/reports/plantilla/no-existe')).status, 404);
+});
