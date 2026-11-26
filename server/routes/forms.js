@@ -287,7 +287,11 @@ function inspectionData(ctx, inspectionId, form) {
   // Datos que la persona llenó (patente, kilometraje, resultado, firma…): cada uno va al recuadro del Word que lleva su etiqueta.
   const extraFields = JSON.parse(i.fields_json || '[]');
   const hour = new Date(i.performed_at).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false });
-  const guide = extraFields.length ? extraDocData(extraFields, JSON.parse(i.extra_json || '{}'), { name: i.inspector_name, time: hour, notes: form.mapping.fields.some((f) => f.key.startsWith('comentarios')) ? [] : comments }) : null;
+  const extra = JSON.parse(i.extra_json || '{}');
+  const guide = extraFields.length ? extraDocData(extraFields, extra, { name: i.inspector_name, time: hour, notes: form.mapping.fields.some((f) => f.key.startsWith('comentarios')) ? [] : comments }) : null;
+  // Quien inspecciona también es «el trabajador» del formato (conductor, técnico): su RUT y cargo salen de su ficha, si la tiene.
+  const person = ctx.db.prepare('SELECT rut, job_title FROM workers WHERE org_id = ? AND lower(trim(full_name)) = lower(trim(?)) AND active = 1 LIMIT 1').get(ctx.user.org_id, i.inspector_name ?? '');
+  const filledRut = extraFields.find((f) => /^rut(_|$)/.test(f.k) && extra[f.k])?.k;
   return {
     name: `${form.code ?? 'Inspección'} ${fmtDate(i.performed_at)}`,
     data: {
@@ -295,6 +299,7 @@ function inspectionData(ctx, inspectionId, form) {
       fields: {
         evaluador: i.inspector_name, fecha: localDay(i.performed_at), hora: new Date(i.performed_at).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false }), empresa: org.name, lugar: i.client_name ? `${i.site_name} · ${i.client_name}` : i.site_name,
         responsable: findings.find((f) => f.assignee)?.assignee ?? '', comentarios: comments.join('\n'),
+        trabajador: i.inspector_name, rut: filledRut ? extra[filledRut] : person?.rut ?? '', cargo: person?.job_title ?? '',
       },
       // Cada pregunta de la plantilla se cruza con la del formato por su número (o por su orden).
       answers: answers.map((a) => {

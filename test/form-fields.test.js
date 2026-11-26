@@ -112,3 +112,28 @@ test('el checklist creado desde Word pide esos datos y los escribe en el mismo W
   assert.match(pdf.text, /Patente del vehículo<\/b>RKTL-45/);
   assert.match(pdf.text, /Firma del conductor/);
 });
+
+test('formato guardado antes: el dato va bajo su etiqueta, no pegado a ella; y el conductor sale de quien inspecciona', async () => {
+  const { fillDocx, loadDocx, tablesOf, analyzeDocx } = await import('../server/lib/docx.js');
+  // Mapeo como el de los formatos cargados antes: la celda del dato es la misma de la etiqueta, sin in_cell.
+  const mapping = { fields: [
+    { at: { t: 0, r: 0, c: 0 }, key: 'trabajador', label: '' }, { at: { t: 0, r: 0, c: 1 }, key: 'rut', label: 'RUT' },
+    { at: { t: 1, r: 0, c: 0 }, key: 'fecha', label: 'Fecha' }, { at: { t: 1, r: 0, c: 2 }, key: 'lugar', label: 'Lugar o contrato' },
+  ], marks: [], checklist: analyzeDocx(AUTOCHEQUEO).checklist };
+  const out = fillDocx(AUTOCHEQUEO, mapping, { fields: { trabajador: 'Ana Rojas', rut: '11.111.111-1', fecha: '26-11-2026', lugar: 'Las Condes' } });
+  const rows = tablesOf(loadDocx(out).root).slice(0, 2).map((t) => t.rows[0].cells.map((c) => c.text));
+  assert.deepEqual(rows, [['NOMBRE DEL CONDUCTOR\nAna Rojas', 'RUT\n11.111.111-1'], ['FECHA\n26-11-2026', 'HORA\n___:___', 'CONTRATO / OBRA\nLas Condes']]);
+});
+
+test('borrar un checklist que tiene su Word como formato: el formato queda inactivo y el checklist se borra', async () => {
+  const tpl = await admin.post('/api/templates', { name: `Para borrar ${randomUUID().slice(0, 6)}`, items: [{ text: 'Pregunta uno' }] });
+  assert.equal(tpl.status, 201, tpl.text);
+  const form = await admin.post('/api/forms', { data_url: dataUrl(AUTOCHEQUEO), filename: 'F014.docx', kind: 'inspeccion', inspection_template_id: tpl.json.id, create_template: false });
+  assert.equal(form.status, 201, form.text);
+  const del = await admin.call('DELETE', `/api/templates/${tpl.json.id}`);
+  assert.equal(del.status, 200, del.text);
+  assert.equal(del.json.deleted, true);
+  const f = (await admin.get('/api/forms')).json.forms.find((x) => x.id === form.json.id);
+  assert.equal(f.active, false);
+  assert.equal(f.inspection_template_id, null);
+});

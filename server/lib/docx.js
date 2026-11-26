@@ -80,6 +80,8 @@ export function labelKey(text) {
   const t = norm(text);
   if (!t || t.length > 60) return null;
   if (LABEL_INDEX.has(t)) return LABEL_INDEX.get(t);
+  // «Hora de término» o «Hora de medición» no son la hora del registro: no se llenan con ella.
+  if (/^(hora|fecha) (de )?(termino|fin|salida|medicion|vencimiento)\b/.test(t)) return null;
   for (const [syn, key] of LABEL_INDEX) if (t.startsWith(`${syn} `) || t === syn) return key;
   if (t.startsWith('comentarios')) return 'comentarios';
   return null;
@@ -345,6 +347,14 @@ function fillInCell(tc, value, valueRPr) {
   const p = el('w:p', '', textRuns(value, rPr));
   p.selfClosing = false;
   tc.children.push(p);
+}
+
+// Celda que ya trae una etiqueta escrita («FECHA», «NOMBRE DEL CONDUCTOR»…) y, como mucho, líneas para escribir.
+function isLabelCell(tc) {
+  if (!tc) return false;
+  const lines = kids(tc, 'w:p').map((p) => textOf(p).trim()).filter(Boolean);
+  if (!lines.length || lines[0].length > 60) return false;
+  return lines.slice(1).every((l) => PLACEHOLDER_RX.test(l));
 }
 
 // Letra del dato a partir de la etiqueta: sin negrita, color de texto y al menos 9 pt.
@@ -690,7 +700,9 @@ export function fillDocx(buf, mapping, data) {
     const tc = cell(f.at);
     written.add(tc);
     if (f.image || String(value).startsWith('data:image/png')) putImage(tc, dataUrlPng(value));
-    else if (f.in_cell) fillInCell(tc, value, valueRPr);
+    // También los formatos guardados antes de detectar «etiqueta y dato en el mismo recuadro»: si la celda elegida es la de
+    // la etiqueta, el dato va bajo ella (o en su línea «____»), no pegado a la etiqueta.
+    else if (f.in_cell || (!f.key.startsWith('comentarios') && isLabelCell(tc))) fillInCell(tc, value, valueRPr);
     else setCellText(tc, value, { append: f.key.startsWith('comentarios') && cell(f.at) && textOf(tc).trim() !== '' });
   }
   for (const m of mapping.marks ?? []) if ((data.marks ?? []).includes(m.key)) setCellText(cell(m.at), 'X', { center: true });

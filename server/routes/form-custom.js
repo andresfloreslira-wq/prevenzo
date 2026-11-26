@@ -116,6 +116,8 @@ export default function register(router) {
       ctx.db.prepare('UPDATE templates SET archived = 1 WHERE id = ?').run(t.id);
       return { ok: true, archived: true };
     }
+    // Su formato Word queda sin checklist: se desactiva y se suelta, para poder borrar la plantilla.
+    ctx.db.prepare('UPDATE form_templates SET inspection_template_id = NULL, active = 0 WHERE inspection_template_id = ? AND org_id = ?').run(t.id, ctx.user.org_id);
     ctx.db.prepare('DELETE FROM templates WHERE id = ?').run(t.id);
     return { ok: true, deleted: true };
   });
