@@ -12,6 +12,8 @@ import { PERMIT_TYPES } from '../lib/permits.js';
 import { cleanPermitCustom, cleanPermitDocRules, cleanRegisterCustom, newPermitKey, permitDocRules, permitTypesFor, registerCustoms, saveCustom } from '../lib/form-custom.js';
 import { astTemplate, charlaTopics, cleanAstTemplate, cleanCharlaTopics, saveAstTemplate } from '../lib/ast.js';
 import { ACTIVITIES } from '../lib/ast-library.js';
+import { checklistFromDocx } from '../lib/checklist-import.js';
+import { DOCX_MIME, decodeDataUrl } from '../lib/uploads.js';
 
 const P = { perm: 'config.write' };
 
@@ -67,6 +69,17 @@ export default function register(router) {
     if (ctx.db.prepare('SELECT 1 FROM templates WHERE org_id = ? AND name = ? AND id <> ?').get(ctx.user.org_id, name, t.id)) throw new HttpError(409, 'Ya existe una plantilla con ese nombre.');
     ctx.db.prepare('UPDATE templates SET name = ?, items_json = ?, cargos = ? WHERE id = ?').run(name, JSON.stringify(cleanItems(ctx.body.items)), ctx.body.cargos !== undefined ? cargosField(ctx, ctx.body.cargos) : t.cargos, t.id);
     return { ok: true };
+  });
+
+  // Word → checklist: lee las preguntas del documento y devuelve la propuesta (no guarda; el usuario revisa y guarda).
+  router.add('POST', '/api/templates/from-docx', P, async (ctx) => {
+    const { buf } = decodeDataUrl(ctx.body.data_url, [DOCX_MIME], 'El Word', 8 * 1024 * 1024);
+    let r;
+    try { r = await checklistFromDocx(buf, String(ctx.body.filename ?? '').slice(0, 160)); } catch (err) { throw new HttpError(400, err.message || 'No se pudo leer el Word.'); }
+    if (!r.items.length) throw new HttpError(422, 'No encontré preguntas en el Word. El checklist debe estar en una tabla con columnas de respuesta (SI / NO / N/A, Cumple / No cumple…) o como lista numerada.');
+    let name = r.name || 'Checklist';
+    for (let i = 2; ctx.db.prepare('SELECT 1 FROM templates WHERE org_id = ? AND name = ?').get(ctx.user.org_id, name); i++) name = `${r.name} (${i})`.slice(0, 120);
+    return { ...r, name };
   });
 
   router.add('POST', '/api/templates/:id/duplicate', P, (ctx) => {

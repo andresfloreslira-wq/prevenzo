@@ -1,0 +1,73 @@
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { startServer } from './helpers.js';
+import { zip } from '../server/lib/zip.js';
+import { checklistFromDocx } from '../server/lib/checklist-import.js';
+
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+// .docx mínimo: bloques de párrafos ({ p, num }) y tablas (filas de celdas: texto o { text, span }).
+function docx(blocks) {
+  const cell = (c) => { const o = typeof c === 'string' ? { text: c } : c; return `<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>${o.span ? `<w:gridSpan w:val="${o.span}"/>` : ''}</w:tcPr><w:p>${o.text ? `<w:r><w:t xml:space="preserve">${o.text}</w:t></w:r>` : ''}</w:p></w:tc>`; };
+  const body = blocks.map((b) => (Array.isArray(b)
+    ? `<w:tbl><w:tblPr/><w:tblGrid>${'<w:gridCol w:w="2000"/>'.repeat(6)}</w:tblGrid>${b.map((r) => `<w:tr>${r.map(cell).join('')}</w:tr>`).join('')}</w:tbl>`
+    : `<w:p>${b.num ? '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' : ''}<w:r><w:t xml:space="preserve">${b.p}</w:t></w:r></w:p>`)).join('');
+  return zip([
+    { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>' },
+    { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
+    { name: 'word/document.xml', data: `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body>${body}<w:sectPr/></w:body></w:document>` },
+  ]);
+}
+const dataUrl = (buf) => `data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${buf.toString('base64')}`;
+
+const TABLA = docx([
+  { p: 'CHECKLIST DE ANDAMIOS' },
+  [['Obra:', '', 'Fecha:', ''], ['Nombre inspector:', '', 'Firma', '']],
+  [['N°', 'Aspecto a verificar', 'Cumple', 'No cumple', 'N/A', 'Observaciones'],
+    [{ text: 'BASE Y APOYOS', span: 6 }],
+    ['1', 'Placas base y husillos en buen estado', '', '', '', ''],
+    ['2', '¿Está nivelado y aplomado?', '', '', '', ''],
+    [{ text: 'PLATAFORMAS', span: 6 }],
+    ['3', 'Plataformas completas con rodapié', '', '', '', ''],
+    ['4', 'Barandas a 1 m con baranda intermedia', '', '', '', '']],
+  [['5', 'Tarjeta verde instalada y firmada', '', '', '', ''], ['6', 'Trabajadores usan arnés con línea de vida', '', '', '', '']],
+]);
+const LISTA = docx([{ p: 'Inspección de bodega' }, { p: 'Pasillos despejados y demarcados', num: true }, { p: 'Extintores vigentes y señalizados', num: true }, { p: '3. Orden y aseo en estanterías' }, { p: 'Texto suelto que no es pregunta' }]);
+
+test('tabla con Cumple / No cumple: toma las preguntas, salta secciones, datos y sigue en la tabla siguiente', async () => {
+  const r = await checklistFromDocx(TABLA, 'andamios.docx');
+  assert.equal(r.source, 'tabla');
+  assert.equal(r.name, 'CHECKLIST DE ANDAMIOS');
+  assert.deepEqual(r.items.map((i) => i.text), ['Placas base y husillos en buen estado', '¿Está nivelado y aplomado?', 'Plataformas completas con rodapié',
+    'Barandas a 1 m con baranda intermedia', 'Tarjeta verde instalada y firmada', 'Trabajadores usan arnés con línea de vida']);
+  assert.equal(r.items.at(-1).severity, 'critico');
+});
+
+test('lista numerada o con números escritos', async () => {
+  const r = await checklistFromDocx(LISTA, 'Inspeccion_bodega.docx');
+  assert.equal(r.source, 'lista');
+  assert.equal(r.name, 'Inspección de bodega');
+  assert.deepEqual(r.items.map((i) => i.text), ['Pasillos despejados y demarcados', 'Extintores vigentes y señalizados', 'Orden y aseo en estanterías']);
+  assert.equal(r.items[2].severity, 'leve');
+});
+
+let app; let admin; let sup;
+before(async () => { app = await startServer(); admin = await app.client('admin@demo.hseq.cl'); sup = await app.client('munoz@demo.hseq.cl'); });
+after(() => app.close());
+
+test('POST /api/templates/from-docx propone el checklist sin guardarlo', async () => {
+  const before = app.db.prepare('SELECT COUNT(*) n FROM templates').get().n;
+  const r = await admin.post('/api/templates/from-docx', { data_url: dataUrl(TABLA), filename: 'andamios.docx' });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.items.length, 6);
+  assert.equal(app.db.prepare('SELECT COUNT(*) n FROM templates').get().n, before);
+  const save = await admin.post('/api/templates', { name: r.json.name, items: r.json.items, cargos: [] });
+  assert.equal(save.status, 201);
+  const again = await admin.post('/api/templates/from-docx', { data_url: dataUrl(TABLA), filename: 'andamios.docx' });
+  assert.equal(again.json.name, 'CHECKLIST DE ANDAMIOS (2)');
+  const empty = await admin.post('/api/templates/from-docx', { data_url: dataUrl(docx([{ p: 'Hola' }])), filename: 'x.docx' });
+  assert.equal(empty.status, 422);
+  const bad = await admin.post('/api/templates/from-docx', { data_url: 'data:application/pdf;base64,JVBERi0=', filename: 'x.pdf' });
+  assert.equal(bad.status, 400);
+  const denied = await sup.post('/api/templates/from-docx', { data_url: dataUrl(TABLA), filename: 'a.docx' });
+  assert.equal(denied.status, 403);
+});

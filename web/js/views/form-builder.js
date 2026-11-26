@@ -1,6 +1,6 @@
 // Editor de formularios de la empresa: checklists de inspección, permisos de trabajo y registros.
 // Los formularios de fábrica no se pierden: cada cambio se puede restablecer.
-import { $, $$, html, mount, raw } from '../util.js';
+import { $, $$, html, mount, raw, readFileAsDataUrl } from '../util.js';
 import { api, clearCache } from '../api.js';
 import { busy, closeButton, closeDrawer, openDrawer, showError, toast } from '../ui.js';
 import { ask } from '../delete.js';
@@ -41,7 +41,7 @@ function paint() {
   mount(host, html`
     <p class="hint" style="max-width:820px">Adapta los formularios de Prevenzo a tu empresa: cambia preguntas, agrega opciones a las listas, renombra campos o crea campos propios. Lo original no se pierde: cada formulario tiene <b>Restablecer</b>.</p>
     <div class="grid g2e">
-      <section class="panel"><div class="top" style="margin:0 0 8px"><h2 style="margin:0">📋 Checklist en terreno <b>${data.templates.filter((t) => !t.archived).length}</b></h2><button class="btn small primary" type="button" data-tpl-new>Nuevo checklist</button></div>
+      <section class="panel"><div class="top" style="margin:0 0 8px"><h2 style="margin:0">📋 Checklist en terreno <b>${data.templates.filter((t) => !t.archived).length}</b></h2><span class="actions"><button class="btn small" type="button" data-tpl-word title="Sube un Word (.docx) con tu checklist y Prevenzo arma las preguntas">📄 Desde Word</button><button class="btn small primary" type="button" data-tpl-new>Nuevo checklist</button></span></div>
         <p class="hint" style="margin:0 0 8px">Asigna cada checklist a los cargos que lo hacen. Sin cargos, lo hace cualquiera; prevención y administración siempre pueden.</p>
         <div class="list">${data.templates.filter((t) => !t.archived).map((t) => html`<div class="item" style="cursor:default"><span><span class="t">${t.name}</span><br><span class="m">${t.items.length} pregunta(s)${t.used ? ` · usado ${t.used} vez(ces)` : ''} · ${t.cargos?.length ? `Cargos: ${t.cargos.map((id) => data.cargos?.find((c) => c.id === id)?.name ?? '?').join(', ')}` : 'Todos los cargos'}</span></span>
           <span class="actions"><button class="btn small" type="button" data-tpl="${t.id}">Editar</button>${fmtBtn(`data-fmt-tpl="${t.id}"`, 'inspeccion', { templateId: t.id })}<button class="btn small" type="button" data-dup="${t.id}">Duplicar</button><button class="btn small" type="button" data-tpl-del="${t.id}" title="Eliminar" aria-label="Eliminar ${t.name}">🗑️</button></span></div>`)}</div>
@@ -67,6 +67,7 @@ function paint() {
   host.onclick = async (e) => {
     const t = e.target.closest('[data-tpl]'); if (t) return openTemplate(data.templates.find((x) => x.id === t.dataset.tpl));
     if (e.target.closest('[data-tpl-new]')) return openTemplate(null);
+    const w = e.target.closest('[data-tpl-word]'); if (w) return pickWord(w);
     const d = e.target.closest('[data-dup]');
     if (d) return busy(d, async () => { const r = await api.post(`/api/templates/${d.dataset.dup}/duplicate`, {}).catch(showError); if (r) { toast(`Creado: ${r.name}. Edítalo a tu medida.`); reload(); } });
     const td = e.target.closest('[data-tpl-del]');
@@ -127,12 +128,33 @@ function bindRows(box, extraTpl) {
 }
 const renumber = (box) => $$('.fb-n', box).forEach((n, i) => { n.textContent = i + 1; });
 
-function openTemplate(t) {
+// Word → checklist: el servidor lee las preguntas y se abre "Nuevo checklist" ya lleno para revisar y guardar.
+const SRC = { tabla: 'de la tabla del Word', lista: 'de la lista del Word', ia: 'con IA a partir del texto del Word', ninguna: 'del Word' };
+function pickWord(btn) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    if (!/\.docx$/i.test(file.name)) { toast(/\.doc$/i.test(file.name) ? 'Es un Word antiguo (.doc): ábrelo en Word y guárdalo como .docx.' : 'Sube un archivo Word (.docx).', 'err'); return; }
+    busy(btn, async () => {
+      try {
+        const data_url = (await readFileAsDataUrl(file)).replace(/^data:[^;]*;/, 'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;');
+        const r = await api.post('/api/templates/from-docx', { data_url, filename: file.name });
+        openTemplate(null, { name: r.name, items: r.items, note: `Se leyeron ${r.items.length} pregunta(s) ${SRC[r.source] ?? 'del Word'}${r.truncated ? ` (el Word tenía ${r.truncated}; se tomaron las primeras 100)` : ''}. Revisa el texto y la criticidad, quita lo que no sea pregunta y guarda.` });
+      } catch (err) { showError(err); }
+    });
+  });
+  input.click();
+}
+
+function openTemplate(t, draft = null) {
   const sevSel = (r) => html`<select class="fb-sev" aria-label="Criticidad">${SEV.map(([k, l]) => html`<option value="${k}" ${(r.severity ?? 'grave') === k ? 'selected' : ''}>${l}</option>`)}</select>`;
   const drawer = openDrawer(html`${closeButton}<h3>${t ? 'Editar checklist' : 'Nuevo checklist'}</h3>
-    <p class="hint">Cada pregunta se responde Cumple / No cumple / No aplica. Un "no cumple" crea un hallazgo con la criticidad que elijas aquí.${t?.used ? ' Las inspecciones ya hechas conservan sus respuestas.' : ''}</p>
-    <form class="form" id="tf"><label>Nombre<input id="tf-name" required maxlength="120" value="${t?.name ?? ''}"></label>
-      <div id="tf-rows">${rowsEditor(t?.items ?? [{ text: '' }], sevSel)}<button class="btn small" type="button" data-add-row>+ Agregar pregunta</button></div>
+    ${draft?.note ? html`<p class="pill info" style="display:block;white-space:normal;padding:8px 10px;border-radius:6px">📄 ${draft.note}</p>` : ''}<p class="hint">Cada pregunta se responde Cumple / No cumple / No aplica. Un "no cumple" crea un hallazgo con la criticidad que elijas aquí.${t?.used ? ' Las inspecciones ya hechas conservan sus respuestas.' : ''}</p>
+    <form class="form" id="tf"><label>Nombre<input id="tf-name" required maxlength="120" value="${t?.name ?? draft?.name ?? ''}"></label>
+      <div id="tf-rows">${rowsEditor(t?.items ?? draft?.items ?? [{ text: '' }], sevSel)}<button class="btn small" type="button" data-add-row>+ Agregar pregunta</button></div>
       <fieldset><legend>Cargos que hacen este checklist</legend>
         ${(data.cargos ?? []).map((g) => html`<label class="chk"><input type="checkbox" class="tf-cargo" value="${g.id}" ${t?.cargos?.includes(g.id) ? 'checked' : ''}> ${g.name}</label>`)}
         <p class="hint">Si no marcas ninguno, lo puede hacer cualquier usuario con permiso de terreno.</p></fieldset>
