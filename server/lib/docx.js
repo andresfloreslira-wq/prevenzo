@@ -327,14 +327,52 @@ function markBox(tc) {
 }
 
 // Dato dentro del recuadro de la etiqueta: reemplaza la línea de guiones bajos o, si no hay, se escribe bajo la etiqueta.
-function fillInCell(tc, value) {
+function fillInCell(tc, value, valueRPr) {
   // Los guiones bajos pueden venir en uno o varios trozos de texto («___/___/______»): el primero recibe el dato.
   const blanks = findAll(tc, 'w:t').filter((n) => { const t = (n.children ?? []).map((c) => c.text ?? '').join(''); return t.includes('_') && PLACEHOLDER_RX.test(t); });
   if (blanks.length) {
     blanks.forEach((n, i) => { n.children = i === 0 ? [txt(escText(String(value)))] : [txt('')]; n.attrs = ' xml:space="preserve"'; n.selfClosing = false; });
     return;
   }
-  setCellText(tc, value, { append: true });
+  // Ordenado igual que los demás: justo bajo la etiqueta, en la línea vacía del recuadro y con la misma letra que los otros datos.
+  const rPr = valueRPr ?? labelValueProps(tc);
+  const empty = kids(tc, 'w:p').slice(1).find((p) => textOf(p).trim() === '');
+  if (empty) {
+    empty.selfClosing = false;
+    empty.children.push(...textRuns(value, rPr));
+    return;
+  }
+  const p = el('w:p', '', textRuns(value, rPr));
+  p.selfClosing = false;
+  tc.children.push(p);
+}
+
+// Letra del dato a partir de la etiqueta: sin negrita, color de texto y al menos 9 pt.
+function labelValueProps(tc) {
+  const rPr = runPropsOf(tc) ?? el('w:rPr');
+  rPr.selfClosing = false;
+  rPr.children = rPr.children.filter((c) => !['w:color', 'w:caps', 'w:smallCaps'].includes(c.name));
+  for (const tag of ['w:sz', 'w:szCs']) {
+    const n = kid(rPr, tag);
+    const v = Number(attr(n, 'w:val') ?? 0);
+    if (!n) rPr.children.push(el(tag, ' w:val="18"'));
+    else if (v < 18) n.attrs = ' w:val="18"';
+  }
+  return rPr;
+}
+
+// Letra que el formato usa para escribir los datos (la de sus líneas «____»), para que todos los recuadros queden iguales.
+function valuePropsOf(cells) {
+  for (const tc of cells) {
+    for (const r of findAll(tc, 'w:r')) {
+      const t = textOf(r);
+      if (t.includes('_') && PLACEHOLDER_RX.test(t.trim())) {
+        const rPr = kid(r, 'w:rPr');
+        if (rPr) { const c = clone(rPr); c.children = c.children.filter((x) => !['w:b', 'w:bCs', 'w:u', 'w:rStyle'].includes(x.name)); return c; }
+      }
+    }
+  }
+  return null;
 }
 
 function setCellText(tc, text, { append = false, center = false } = {}) {
@@ -397,12 +435,13 @@ export function fillDocx(buf, mapping, data) {
     firstParagraph(tc).children.push(drawingRun(rid, picId, Math.round(w * scale), Math.round(h * scale)));
   };
 
+  const valueRPr = valuePropsOf((mapping.fields ?? []).filter((f) => f.in_cell).map((f) => cell(f.at)).filter(Boolean));
   for (const f of mapping.fields ?? []) {
     const value = data.fields?.[f.key];
     if (value === undefined || value === null || value === '') continue;
     const tc = cell(f.at);
     if (f.image || String(value).startsWith('data:image/png')) putImage(tc, dataUrlPng(value));
-    else if (f.in_cell) fillInCell(tc, value);
+    else if (f.in_cell) fillInCell(tc, value, valueRPr);
     else setCellText(tc, value, { append: f.key.startsWith('comentarios') && cell(f.at) && textOf(tc).trim() !== '' });
   }
   for (const m of mapping.marks ?? []) if ((data.marks ?? []).includes(m.key)) setCellText(cell(m.at), 'X', { center: true });
