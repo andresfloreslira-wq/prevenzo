@@ -153,15 +153,19 @@ function detectEppRows(table, t) {
   return null;
 }
 
+// Columnas de respuesta de un checklist: SI / NO / N/A, y también Cumple / No cumple, C / NC, Bueno / Malo, Conforme / No conforme.
+const CHK_YES = new Set(['si', 'cumple', 'c', 'b', 'bueno', 'ok', 'conforme']);
+const CHK_NO = new Set(['no', 'no cumple', 'nc', 'n c', 'n/c', 'm', 'malo', 'no conforme', 'nok']);
+const CHK_NA = new Set(['n/a', 'na', 'no aplica', 'n a', 'n/a.', 'noaplica']);
 function detectChecklist(table, t) {
   for (let r = 0; r < table.rows.length; r++) {
     const cells = table.rows[r].cells;
     const groups = [];
     cells.forEach((c, i) => {
-      if (norm(c.text) !== 'si') return;
-      const no = cells[i + 1] && norm(cells[i + 1].text) === 'no' ? cells[i + 1] : null;
+      if (!CHK_YES.has(norm(c.text))) return;
+      const no = cells[i + 1] && CHK_NO.has(norm(cells[i + 1].text)) ? cells[i + 1] : null;
       if (!no) return;
-      const naCell = cells[i + 2] && ['n/a', 'na', 'no aplica', 'n a'].includes(norm(cells[i + 2].text)) ? cells[i + 2] : null;
+      const naCell = cells[i + 2] && CHK_NA.has(norm(cells[i + 2].text)) ? cells[i + 2] : null;
       groups.push({ si: c.gridStart, no: no.gridStart, na: naCell ? naCell.gridStart : null });
     });
     if (!groups.length) continue;

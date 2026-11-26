@@ -71,3 +71,24 @@ test('POST /api/templates/from-docx propone el checklist sin guardarlo', async (
   const denied = await sup.post('/api/templates/from-docx', { data_url: dataUrl(TABLA), filename: 'a.docx' });
   assert.equal(denied.status, 403);
 });
+
+test('el Word cargado como formato del checklist: detecta Cumple / No cumple y la vista previa marca cada pregunta', async () => {
+  const r = await admin.post('/api/templates/from-docx', { data_url: dataUrl(TABLA), filename: 'andamios.docx' });
+  const t = await admin.post('/api/templates', { name: 'Andamios formato', items: r.json.items, cargos: [] });
+  const f = await admin.post('/api/forms', { data_url: dataUrl(TABLA), filename: 'andamios.docx', kind: 'inspeccion', inspection_template_id: t.json.id, create_template: false });
+  assert.equal(f.status, 201, f.text);
+  assert.equal(f.json.detected.checklist, 4); // la primera tabla del checklist (la que sigue en otra página se llena por orden en el sistema)
+  const prev = await admin.get(`/api/forms/${f.json.id}/sample`);
+  assert.equal(prev.status, 200);
+  assert.match(prev.headers.get('content-type'), /text\/html/);
+  assert.match(prev.text, /Imprimir o guardar como PDF/);
+  assert.equal((prev.text.match(/>X</g) ?? []).length, 4);
+  assert.equal((await sup.get(`/api/forms/${f.json.id}/sample`)).status, 403);
+});
+
+test('el nombre no arrastra código, versión ni fecha del encabezado', async () => {
+  const d = docx([{ p: 'FORMATO AUTOCHEQUEO DE VEHÍCULO LIVIANO Código: B&amp;M-SGI-HSEQ-F014 Versión: 02 Fecha: Octubre 2026 Página: de' },
+    [['N°', 'Ítem', 'SI', 'NO'], ['1', 'Luces operativas', '', ''], ['2', 'Neumáticos en buen estado', '', '']]]);
+  const r = await checklistFromDocx(d, 'x.docx');
+  assert.equal(r.name, 'FORMATO AUTOCHEQUEO DE VEHÍCULO LIVIANO');
+});

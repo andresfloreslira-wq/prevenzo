@@ -211,7 +211,7 @@ export async function openFormatSlot({ kind, title, templateId = null, permitTyp
   const d = openDrawer(html`${closeButton}<h3>📎 Formato preestablecido · ${title}</h3>
     <p class="hint">Sube el Word de tu sistema de gestión. Prevenzo detecta qué rellenar y cada registro se descarga sobre tu formato (con tu logo y código) en Word o PDF.</p>
     ${current ? html`<div class="panel" style="margin:8px 0"><b>${current.name}</b> <span class="pill ok">en uso</span><div class="hint">${current.code ?? ''} · ${current.fields} campo(s)${current.has_attendees ? ' · tabla de firmas' : ''}${current.checklist_items ? ` · ${current.checklist_items} preguntas` : ''}</div>
-        <div class="actions" style="margin-top:8px;flex-wrap:wrap"><button class="btn primary" type="button" data-fs-edit>Revisar campos y vista previa con IA</button><button class="btn danger" type="button" data-fs-off>Quitar formato</button></div></div>
+        <div class="actions" style="margin-top:8px;flex-wrap:wrap"><a class="btn" href="/api/forms/${current.id}/sample" target="_blank" rel="noopener">👁️ Vista previa (PDF)</a><button class="btn primary" type="button" data-fs-edit>Revisar campos y vista previa con IA</button><button class="btn danger" type="button" data-fs-off>Quitar formato</button></div></div>
       <h4>Reemplazar por otro Word</h4>` : ''}
     <form class="form" id="fs-up"><label>Archivo Word (.docx)<input id="fs-file" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required></label>
       <p class="hint">Si es un .doc antiguo, ábrelo en Word y guárdalo como .docx.</p>

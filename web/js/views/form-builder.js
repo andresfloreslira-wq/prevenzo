@@ -24,6 +24,8 @@ const fmtBtn = (attrs, kind, opts) => {
   const f = fmtOf(kind, opts);
   return html`<button class="btn small ${f ? 'fmt-on' : ''}" type="button" ${raw(attrs)} title="${f ? `Formato en uso: ${f.name}` : 'Cargar formato preestablecido (Word)'}">📎 ${f ? 'Formato ✔' : 'Formato'}</button>`;
 };
+// Vista previa del formato cargado, lleno con datos de ejemplo, lista para imprimir o guardar como PDF.
+const prevBtn = (f) => (f ? html`<a class="btn small" href="/api/forms/${f.id}/sample" target="_blank" rel="noopener" title="Ver cómo queda el formato lleno (PDF)">👁️ Vista previa</a>` : '');
 export async function renderFormBuilder(el) {
   host = el;
   await loadAll();
@@ -44,7 +46,7 @@ function paint() {
       <section class="panel"><div class="top" style="margin:0 0 8px"><h2 style="margin:0">📋 Checklist en terreno <b>${data.templates.filter((t) => !t.archived).length}</b></h2><span class="actions"><button class="btn small" type="button" data-tpl-word title="Sube un Word (.docx) con tu checklist y Prevenzo arma las preguntas">📄 Desde Word</button><button class="btn small primary" type="button" data-tpl-new>Nuevo checklist</button></span></div>
         <p class="hint" style="margin:0 0 8px">Asigna cada checklist a los cargos que lo hacen. Sin cargos, lo hace cualquiera; prevención y administración siempre pueden.</p>
         <div class="list">${data.templates.filter((t) => !t.archived).map((t) => html`<div class="item" style="cursor:default"><span><span class="t">${t.name}</span><br><span class="m">${t.items.length} pregunta(s)${t.used ? ` · usado ${t.used} vez(ces)` : ''} · ${t.cargos?.length ? `Cargos: ${t.cargos.map((id) => data.cargos?.find((c) => c.id === id)?.name ?? '?').join(', ')}` : 'Todos los cargos'}</span></span>
-          <span class="actions"><button class="btn small" type="button" data-tpl="${t.id}">Editar</button>${fmtBtn(`data-fmt-tpl="${t.id}"`, 'inspeccion', { templateId: t.id })}<button class="btn small" type="button" data-dup="${t.id}">Duplicar</button><button class="btn small" type="button" data-tpl-del="${t.id}" title="Eliminar" aria-label="Eliminar ${t.name}">🗑️</button></span></div>`)}</div>
+          <span class="actions"><button class="btn small" type="button" data-tpl="${t.id}">Editar</button>${fmtBtn(`data-fmt-tpl="${t.id}"`, 'inspeccion', { templateId: t.id })}${prevBtn(fmtOf('inspeccion', { templateId: t.id }))}<button class="btn small" type="button" data-dup="${t.id}">Duplicar</button><button class="btn small" type="button" data-tpl-del="${t.id}" title="Eliminar" aria-label="Eliminar ${t.name}">🗑️</button></span></div>`)}</div>
         ${removedBox(data.templates.filter((t) => t.archived), 'data-tpl-restore', (t) => t.id)}</section>
       ${data.permits ? html`<section class="panel"><div class="top" style="margin:0 0 8px"><h2 style="margin:0">🦺 Permisos de trabajo <b>${data.permits.filter((p) => !p.removed).length}</b></h2><button class="btn small primary" type="button" data-permit-new>Nuevo tipo de permiso</button></div>
         <div class="list">${data.permits.filter((p) => !p.removed).map((p) => html`<div class="item" style="cursor:default"><span><span class="t">${p.name}</span> ${p.disabled ? html`<span class="pill mute">desactivado</span>` : ''}${p.customized && p.builtin ? html`<span class="pill info">personalizado</span>` : ''}${!p.builtin ? html`<span class="pill ok">propio</span>` : ''}<br><span class="m">${p.checklist.length} verificación(es)${p.measurements.length ? ` · ${p.measurements.length} medición(es)` : ''}${p.requiredDoc ? ` · exige ${p.requiredDoc}` : ''}</span></span>
@@ -142,7 +144,7 @@ function pickWord(btn) {
       try {
         const data_url = (await readFileAsDataUrl(file)).replace(/^data:[^;]*;/, 'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;');
         const r = await api.post('/api/templates/from-docx', { data_url, filename: file.name });
-        openTemplate(null, { name: r.name, items: r.items, note: `Se leyeron ${r.items.length} pregunta(s) ${SRC[r.source] ?? 'del Word'}${r.truncated ? ` (el Word tenía ${r.truncated}; se tomaron las primeras 100)` : ''}. Revisa el texto y la criticidad, quita lo que no sea pregunta y guarda.` });
+        openTemplate(null, { name: r.name, items: r.items, data_url, filename: file.name, note: `Se leyeron ${r.items.length} pregunta(s) ${SRC[r.source] ?? 'del Word'}${r.truncated ? ` (el Word tenía ${r.truncated}; se tomaron las primeras 100)` : ''}. Revisa el texto y la criticidad, quita lo que no sea pregunta y guarda.` });
       } catch (err) { showError(err); }
     });
   });
@@ -168,7 +170,15 @@ function openTemplate(t, draft = null) {
     try {
       const cargos = $$('.tf-cargo:checked', drawer).map((i) => i.value);
       if (t) await api.put(`/api/templates/${t.id}`, { name: $('#tf-name', drawer).value, items, cargos });
-      else await api.post('/api/templates', { name: $('#tf-name', drawer).value, items, cargos });
+      else {
+        const r = await api.post('/api/templates', { name: $('#tf-name', drawer).value, items, cargos });
+        // Desde Word: el mismo Word queda como formato del checklist, para descargar cada inspección sobre él.
+        if (draft?.data_url && data.forms && r?.id) {
+          const f = await api.post('/api/forms', { data_url: draft.data_url, filename: draft.filename, kind: 'inspeccion', inspection_template_id: r.id, create_template: false }).catch(() => null);
+          toast(f ? 'Checklist guardado con tu Word como formato. Toca 👁️ Vista previa para ver cómo queda.' : 'Checklist guardado. No se pudo dejar el Word como formato: cárgalo con 📎 Formato.');
+          closeDrawer(); reload(); return;
+        }
+      }
       toast('Checklist guardado.'); closeDrawer(); reload();
     } catch (err) { $('#tf-err', drawer).textContent = err.message; }
   });

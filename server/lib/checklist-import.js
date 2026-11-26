@@ -100,11 +100,14 @@ function titleOf(root, analysis, filename) {
   return String(filename ?? '').replace(/\.docx$/i, '').replace(/[_]+/g, ' ').trim() || 'Checklist';
 }
 
+// Quita del título los datos de control del encabezado (código, versión, fecha, página).
+const cleanTitle = (t) => String(t ?? '').replace(/\s+/g, ' ').split(/\s*\b(?:c[oó]digo|versi[oó]n|fecha|p[aá]gina|revisi[oó]n|rev\.?)\s*(?:n[°º]\s*)?[:.]/i)[0].replace(/[\s:·|\-–]+$/, '').trim();
+
 function finish(name, texts, source) {
   const seen = new Set();
   const uniq = texts.map((t) => t.slice(0, 300)).filter((t) => { const k = norm(t); if (seen.has(k)) return false; seen.add(k); return true; });
   return {
-    name: String(name).replace(/\s+/g, ' ').trim().slice(0, 120),
+    name: (cleanTitle(name) || String(name).replace(/\s+/g, ' ').trim()).slice(0, 120),
     items: uniq.slice(0, MAX_ITEMS).map((text) => ({ text, severity: severityOf(text) })),
     source,
     truncated: uniq.length > MAX_ITEMS ? uniq.length : 0,

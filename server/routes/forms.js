@@ -382,6 +382,15 @@ export default function register(router) {
     const form = loadForm(ctx.db, ctx.user.org_id, ctx.params.id);
     return new Reply(200, fileOf(ctx, form), { 'Content-Type': DOCX_MIME, 'Content-Disposition': `attachment; filename="formato-${form.code ?? form.id.slice(0, 8)}.docx"` });
   });
+  // Vista previa del formato lleno con datos de ejemplo (para imprimir o guardar como PDF): muestra dónde cae cada dato
+  // y marca la X de cada pregunta del checklist en la columna "SI / Cumple".
+  router.add('GET', '/api/forms/:id/sample', { ...M, perm: 'config.write' }, (ctx) => {
+    const form = loadForm(ctx.db, ctx.user.org_id, ctx.params.id);
+    const data = previewData(form.mapping);
+    data.answers = (form.mapping.checklist?.items ?? []).map((it) => ({ num: it.num, answer: 'si' }));
+    const filled = fillDocx(fileOf(ctx, form), form.mapping, data);
+    return new Reply(200, docxToHtml(filled, { title: `Vista previa · ${form.name}` }), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  });
   // Descarga de un registro en el formato de la empresa: ?charla=ID o ?inspection=ID, &format=docx o vista para PDF.
   router.add('GET', '/api/forms/:id/fill', { ...M, perm: 'dashboard.read' }, (ctx) => {
     const form = loadForm(ctx.db, ctx.user.org_id, ctx.params.id);
