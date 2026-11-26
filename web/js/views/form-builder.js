@@ -145,12 +145,28 @@ function pickWord(btn) {
       try {
         const data_url = (await readFileAsDataUrl(file)).replace(/^data:[^;]*;/, 'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;');
         const r = await api.post('/api/templates/from-docx', { data_url, filename: file.name });
-        openTemplate(null, { name: r.name, items: r.items, data_url, filename: file.name, note: `Se leyeron ${r.items.length} pregunta(s) ${SRC[r.source] ?? 'del Word'}${r.truncated ? ` (el Word tenía ${r.truncated}; se tomaron las primeras 100)` : ''}. Revisa el texto y la criticidad, quita lo que no sea pregunta y guarda.` });
+        const nf = r.fields?.length ?? 0;
+        openTemplate(null, { name: r.name, items: r.items, fields: r.fields ?? [], data_url, filename: file.name, note: `Se leyeron ${r.items.length} pregunta(s) ${SRC[r.source] ?? 'del Word'}${r.truncated ? ` (el Word tenía ${r.truncated}; se tomaron las primeras 100)` : ''}${nf ? ` y ${nf} dato(s) que pide el formato${r.fields_source === 'ia' ? ', revisados con IA' : ''}` : ''}. Revisa, quita lo que no corresponda y guarda.` });
       } catch (err) { showError(err); }
     });
   });
   input.click();
 }
+
+// Datos que pide el checklist además de sus preguntas (patente, kilometraje, resultado, firma…).
+const FIELD_TYPES = [['text', 'Texto'], ['number', 'Número'], ['textarea', 'Texto largo'], ['select', 'Opciones'], ['signature', 'Firma']];
+const fieldRow = (f = {}) => html`<div class="ff-row" data-k="${f.k ?? ''}" data-word="${f.word ?? ''}" data-place="${f.place ?? ''}">
+  <input class="ff-l" value="${f.label ?? ''}" maxlength="80" placeholder="Ej.: Patente del vehículo" aria-label="Nombre del dato">
+  <select class="ff-t" aria-label="Tipo de dato">${FIELD_TYPES.map(([k, l]) => html`<option value="${k}" ${(f.type ?? 'text') === k ? 'selected' : ''}>${l}</option>`)}</select>
+  <label class="chk"><input type="checkbox" class="ff-r" ${f.required ? 'checked' : ''}> Obligatorio</label>
+  <button class="btn small" type="button" data-ff-rm title="Quitar dato">✕</button>
+  <input class="ff-o" value="${(f.options ?? []).join(' | ')}" placeholder="Opciones separadas por |  (ej.: Apto | No apto)" aria-label="Opciones" ${f.type === 'select' ? '' : 'hidden'}></div>`;
+const readFields = (root) => $$('.ff-row', root).map((r) => {
+  const type = $('.ff-t', r).value;
+  // Si cambia el tipo, el dato deja de ir al mismo lugar del Word.
+  const same = r.dataset.place && ((type === 'select') === (r.dataset.place === 'boxes')) && ((type === 'signature') === (r.dataset.place === 'sign')) && ((type === 'textarea') === (r.dataset.place === 'rows'));
+  return { k: r.dataset.k || undefined, label: $('.ff-l', r).value.trim(), type, required: $('.ff-r', r).checked, options: $('.ff-o', r).value.split('|').map((o) => o.trim()).filter(Boolean), word: r.dataset.word || undefined, place: same ? r.dataset.place : undefined };
+}).filter((f) => f.label);
 
 function openTemplate(t, draft = null) {
   const sevSel = (r) => html`<select class="fb-sev" aria-label="Criticidad">${SEV.map(([k, l]) => html`<option value="${k}" ${(r.severity ?? 'grave') === k ? 'selected' : ''}>${l}</option>`)}</select>`;
@@ -158,6 +174,11 @@ function openTemplate(t, draft = null) {
     ${draft?.note ? html`<p class="pill info" style="display:block;white-space:normal;padding:8px 10px;border-radius:6px">📄 ${draft.note}</p>` : ''}<p class="hint">Cada pregunta se responde Cumple / No cumple / No aplica. Un "no cumple" crea un hallazgo con la criticidad que elijas aquí.${t?.used ? ' Las inspecciones ya hechas conservan sus respuestas.' : ''}</p>
     <form class="form" id="tf"><label>Nombre<input id="tf-name" required maxlength="120" value="${t?.name ?? draft?.name ?? ''}"></label>
       <div id="tf-rows">${rowsEditor(t?.items ?? draft?.items ?? [{ text: '' }], sevSel)}<button class="btn small" type="button" data-add-row>+ Agregar pregunta</button></div>
+      <fieldset><legend>Datos que se piden al llenar</legend>
+        <p class="hint">Además de las preguntas: patente, kilometraje, resultado, firma… Si el checklist viene de un Word, cada dato se escribe en su recuadro del formato.</p>
+        <div id="tf-fields">${(t?.fields ?? draft?.fields ?? []).map(fieldRow)}</div>
+        <div class="actions"><button class="btn small" type="button" data-ff-add>+ Agregar dato</button>
+          ${t && data.forms?.some((f) => f.kind === 'inspeccion' && f.active && f.inspection_template_id === t.id) ? html`<button class="btn small" type="button" data-ff-read title="Lee del Word del formato los recuadros que hay que llenar">📄 Leer datos del formato</button>` : ''}</div></fieldset>
       <fieldset><legend>Cargos que hacen este checklist</legend>
         ${(data.cargos ?? []).map((g) => html`<label class="chk"><input type="checkbox" class="tf-cargo" value="${g.id}" ${t?.cargos?.includes(g.id) ? 'checked' : ''}> ${g.name}</label>`)}
         <p class="hint">Si no marcas ninguno, lo puede hacer cualquier usuario con permiso de terreno.</p></fieldset>
@@ -165,14 +186,32 @@ function openTemplate(t, draft = null) {
       <div class="actions"><button class="btn primary" type="submit">Guardar</button>${t && !t.used ? html`<button class="btn danger" type="button" data-del>Eliminar</button>` : ''}</div></form>`);
   drawer.classList.add('wide');
   bindRows($('#tf-rows', drawer), sevSel);
+  drawer.addEventListener('click', (e) => {
+    if (e.target.closest('[data-ff-add]')) { const div = document.createElement('div'); div.innerHTML = fieldRow().s; $('#tf-fields', drawer).appendChild(div.firstElementChild); $$('.ff-l', drawer).at(-1).focus(); }
+    else if (e.target.closest('[data-ff-rm]')) e.target.closest('.ff-row').remove();
+    else if (e.target.closest('[data-ff-read]')) {
+      busy(e.target.closest('[data-ff-read]'), async () => {
+        try {
+          const r = await api.post(`/api/templates/${t.id}/read-fields`, {});
+          // Se agregan los que no estén ya en la lista (por su recuadro en el Word).
+          const have = new Set($$('.ff-row', drawer).map((row) => (row.dataset.word || $('.ff-l', row).value).trim().toLowerCase()));
+          const fresh = r.fields.filter((f) => !have.has((f.word ?? f.label).toLowerCase()));
+          for (const f of fresh) { const div = document.createElement('div'); div.innerHTML = fieldRow(f).s; $('#tf-fields', drawer).appendChild(div.firstElementChild); }
+          toast(fresh.length ? `Se agregaron ${fresh.length} dato(s) del formato${r.source === 'ia' ? ', revisados con IA' : ''}. Revisa y guarda.` : 'El formato no pide más datos que los que ya están.');
+        } catch (err) { showError(err); }
+      });
+    }
+  });
+  drawer.addEventListener('change', (e) => { if (e.target.classList.contains('ff-t')) $('.ff-o', e.target.closest('.ff-row')).hidden = e.target.value !== 'select'; });
   $('#tf', drawer).addEventListener('submit', async (e) => {
     e.preventDefault();
     const items = $$('.fb-row', drawer).map((r) => ({ id: r.dataset.id || undefined, text: $('.fb-t', r).value.trim(), severity: $('.fb-sev', r).value })).filter((x) => x.text);
     try {
       const cargos = $$('.tf-cargo:checked', drawer).map((i) => i.value);
-      if (t) await api.put(`/api/templates/${t.id}`, { name: $('#tf-name', drawer).value, items, cargos });
+      const fields = readFields(drawer);
+      if (t) await api.put(`/api/templates/${t.id}`, { name: $('#tf-name', drawer).value, items, cargos, fields });
       else {
-        const r = await api.post('/api/templates', { name: $('#tf-name', drawer).value, items, cargos });
+        const r = await api.post('/api/templates', { name: $('#tf-name', drawer).value, items, cargos, fields });
         // Desde Word: el mismo Word queda como formato del checklist, para descargar cada inspección sobre él.
         if (draft?.data_url && data.forms && r?.id) {
           const f = await api.post('/api/forms', { data_url: draft.data_url, filename: draft.filename, kind: 'inspeccion', inspection_template_id: r.id, create_template: false }).catch(() => null);

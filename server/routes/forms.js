@@ -14,6 +14,7 @@ import { astTemplate, loadAstRecord } from '../lib/ast.js';
 import { GUIDES, guideDocData, guideOf, guideSample } from '../lib/ast-guide.js';
 import { permitTypesFor } from '../lib/form-custom.js';
 import { aiEnabled, askClaude } from '../lib/sgi-ai.js';
+import { extraDocData } from '../lib/form-fields.js';
 
 const KINDS = ['asistencia', 'ast', 'inspeccion', 'epp', 'permiso'];
 export const KIND_LABEL = { asistencia: 'Registro de asistencia (charlas)', ast: 'AST', inspeccion: 'Checklist en terreno', epp: 'Entrega de EPP (por trabajador)', permiso: 'Permiso de trabajo' };
@@ -272,7 +273,7 @@ export function eppData(ctx, workerId, form, { from = null, to = null } = {}) {
 
 function inspectionData(ctx, inspectionId, form) {
   const scope = scopeClause(ctx, 'i.site_id');
-  const i = ctx.db.prepare(`SELECT i.*, s.name AS site_name, s.client_name, t.items_json, u.full_name AS inspector_name FROM inspections i
+  const i = ctx.db.prepare(`SELECT i.*, s.name AS site_name, s.client_name, t.items_json, t.fields_json, u.full_name AS inspector_name FROM inspections i
     JOIN sites s ON s.id = i.site_id JOIN templates t ON t.id = i.template_id JOIN users u ON u.id = i.inspector_id
     WHERE i.id = ? AND i.org_id = ?${scope.sql}`).get(inspectionId, ctx.user.org_id, ...scope.params);
   if (!i) throw new HttpError(404, 'La inspección no existe.');
@@ -283,9 +284,14 @@ function inspectionData(ctx, inspectionId, form) {
   const findings = ctx.db.prepare(`SELECT f.number, f.description, u.full_name AS assignee FROM findings f LEFT JOIN users u ON u.id = f.assignee_id
     WHERE f.inspection_id = ? ORDER BY f.number`).all(i.id);
   const comments = findings.map((f) => `H-${String(f.number).padStart(4, '0')}: ${f.description}${f.assignee ? ` (responsable: ${f.assignee})` : ''}`);
+  // Datos que la persona llenó (patente, kilometraje, resultado, firma…): cada uno va al recuadro del Word que lleva su etiqueta.
+  const extraFields = JSON.parse(i.fields_json || '[]');
+  const hour = new Date(i.performed_at).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false });
+  const guide = extraFields.length ? extraDocData(extraFields, JSON.parse(i.extra_json || '{}'), { name: i.inspector_name, time: hour, notes: form.mapping.fields.some((f) => f.key.startsWith('comentarios')) ? [] : comments }) : null;
   return {
     name: `${form.code ?? 'Inspección'} ${fmtDate(i.performed_at)}`,
     data: {
+      ...(guide ? { guide } : {}),
       fields: {
         evaluador: i.inspector_name, fecha: localDay(i.performed_at), hora: new Date(i.performed_at).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false }), empresa: org.name, lugar: i.client_name ? `${i.site_name} · ${i.client_name}` : i.site_name,
         responsable: findings.find((f) => f.assignee)?.assignee ?? '', comentarios: comments.join('\n'),

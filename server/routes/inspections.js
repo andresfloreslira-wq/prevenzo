@@ -7,6 +7,7 @@ import { IMAGE_TYPES, prepareUploads } from '../lib/uploads.js';
 import { canDoTemplate, findExisting, requireOrgUser, requireSite, scopeClause, templateCargos } from '../lib/queries.js';
 import { insertFinding } from '../lib/findings.js';
 import { readGps } from '../lib/gps-block.js';
+import { checkExtra, cleanTemplateFields } from '../lib/form-fields.js';
 
 const RESULTS = ['cumple', 'no_cumple', 'na'];
 
@@ -14,7 +15,7 @@ function loadTemplate(ctx, id) {
   const t = ctx.db.prepare('SELECT * FROM templates WHERE id = ? AND org_id = ?').get(id, ctx.user.org_id);
   if (!t) throw new HttpError(400, 'La plantilla no existe.');
   if (!canDoTemplate(ctx.user, templateCargos(t.cargos))) throw new HttpError(403, `Tu cargo no está asignado al checklist «${t.name}».`);
-  return { ...t, items: JSON.parse(t.items_json) };
+  return { ...t, items: JSON.parse(t.items_json), fields: JSON.parse(t.fields_json || '[]') };
 }
 
 // Valida las respuestas y las deja listas para guardar (fotos ya decodificadas).
@@ -41,7 +42,7 @@ function checkAnswers(ctx, template, raw) {
 
 // Guarda las respuestas y crea un hallazgo por cada "no cumple". Debe correr dentro de una transacción.
 // position (readGps): ubicación donde se realizó la inspección; queda en ella y la heredan sus hallazgos.
-function applyAnswers(ctx, inspection, checked, position = readGps(null)) {
+function applyAnswers(ctx, inspection, checked, position = readGps(null), extra = {}) {
   const stored = checked.map((a) => {
     let findingId = null;
     if (a.result === 'no_cumple') {
@@ -51,15 +52,15 @@ function applyAnswers(ctx, inspection, checked, position = readGps(null)) {
     }
     return { item_id: a.item.id, result: a.result, note: a.note, finding_id: findingId };
   });
-  ctx.db.prepare("UPDATE inspections SET status = 'realizada', performed_at = ?, answers_json = ?, lat = ?, lon = ?, gps_accuracy = ?, gps_at = ? WHERE id = ?")
-    .run(ctx.now().toISOString(), JSON.stringify(stored), position.lat, position.lon, position.accuracy, position.at, inspection.id);
+  ctx.db.prepare("UPDATE inspections SET status = 'realizada', performed_at = ?, answers_json = ?, extra_json = ?, lat = ?, lon = ?, gps_accuracy = ?, gps_at = ? WHERE id = ?")
+    .run(ctx.now().toISOString(), JSON.stringify(stored), Object.keys(extra).length ? JSON.stringify(extra) : null, position.lat, position.lon, position.accuracy, position.at, inspection.id);
   return stored;
 }
 
 export default function register(router) {
   router.add('GET', '/api/templates', { perm: 'inspections.read' }, (ctx) => {
-    const templates = ctx.db.prepare('SELECT id, name, items_json, cargos FROM templates WHERE org_id = ? AND COALESCE(archived, 0) = 0 ORDER BY name').all(ctx.user.org_id)
-      .map((t) => { const cargos = templateCargos(t.cargos); return { id: t.id, name: t.name, items: JSON.parse(t.items_json), cargos, allowed: canDoTemplate(ctx.user, cargos) }; });
+    const templates = ctx.db.prepare('SELECT id, name, items_json, fields_json, cargos FROM templates WHERE org_id = ? AND COALESCE(archived, 0) = 0 ORDER BY name').all(ctx.user.org_id)
+      .map((t) => { const cargos = templateCargos(t.cargos); return { id: t.id, name: t.name, items: JSON.parse(t.items_json), fields: JSON.parse(t.fields_json || '[]'), cargos, allowed: canDoTemplate(ctx.user, cargos) }; });
     return { templates };
   });
 
@@ -78,7 +79,8 @@ export default function register(router) {
     const id = randomUUID();
     const valid = new Set(ctx.db.prepare('SELECT id FROM job_profiles WHERE org_id = ?').all(ctx.user.org_id).map((r) => r.id));
     const cargos = Array.isArray(ctx.body.cargos) ? [...new Set(ctx.body.cargos.filter((c) => valid.has(c)))] : [];
-    ctx.db.prepare('INSERT INTO templates (id, org_id, name, items_json, cargos) VALUES (?,?,?,?,?)').run(id, ctx.user.org_id, name, JSON.stringify(items), cargos.length ? JSON.stringify(cargos) : null);
+    const fields = cleanTemplateFields(ctx.body.fields);
+    ctx.db.prepare('INSERT INTO templates (id, org_id, name, items_json, cargos, fields_json) VALUES (?,?,?,?,?,?)').run(id, ctx.user.org_id, name, JSON.stringify(items), cargos.length ? JSON.stringify(cargos) : null, fields.length ? JSON.stringify(fields) : null);
     return new Reply(201, { id });
   });
 
@@ -105,13 +107,13 @@ export default function register(router) {
 
   router.add('GET', '/api/inspections/:id', { perm: 'inspections.read' }, (ctx) => {
     const row = ctx.db
-      .prepare(`SELECT i.*, s.name AS site_name, t.name AS template_name, t.items_json, u.full_name AS inspector_name
+      .prepare(`SELECT i.*, s.name AS site_name, t.name AS template_name, t.items_json, t.fields_json, u.full_name AS inspector_name
                 FROM inspections i JOIN sites s ON s.id = i.site_id JOIN templates t ON t.id = i.template_id JOIN users u ON u.id = i.inspector_id
                 WHERE i.id = ? AND i.org_id = ?`)
       .get(ctx.params.id, ctx.user.org_id);
     if (!row) throw new HttpError(404, 'La inspección no existe.');
-    const { items_json: items, answers_json: answers, ...rest } = row;
-    return { ...rest, items: JSON.parse(items), answers: answers ? JSON.parse(answers) : null };
+    const { items_json: items, answers_json: answers, fields_json: fields, extra_json: extra, ...rest } = row;
+    return { ...rest, items: JSON.parse(items), fields: JSON.parse(fields || '[]'), answers: answers ? JSON.parse(answers) : null, extra: JSON.parse(extra || '{}') };
   });
 
   router.add('POST', '/api/inspections', { perm: 'inspections.write' }, (ctx) => {
@@ -125,13 +127,14 @@ export default function register(router) {
     const performing = Array.isArray(b.answers);
     const scheduledFor = isoDate(b.scheduled_for ?? (performing ? ctx.today : undefined), 'La fecha programada');
     const checked = performing ? checkAnswers(ctx, template, b.answers) : null;
+    const extra = performing ? checkExtra(template.fields, b.extra) : {};
     const gps = readGps(performing ? b : null, ctx.now());
 
     const created = tx(ctx.db, () => {
       ctx.db.prepare("INSERT INTO inspections (id, org_id, site_id, template_id, inspector_id, status, scheduled_for) VALUES (?,?,?,?,?,'programada',?)")
         .run(id, ctx.user.org_id, site.id, template.id, ctx.user.id, scheduledFor);
       if (!checked) return { id, status: 'programada', findings: 0 };
-      const stored = applyAnswers(ctx, { id, site_id: site.id }, checked, gps);
+      const stored = applyAnswers(ctx, { id, site_id: site.id }, checked, gps, extra);
       return { id, status: 'realizada', findings: stored.filter((a) => a.finding_id).length };
     });
     return new Reply(201, created);
@@ -144,9 +147,11 @@ export default function register(router) {
     if (inspection.inspector_id !== ctx.user.id && !can(ctx.user, 'findings.verify')) {
       throw new HttpError(403, 'Solo el inspector asignado o el prevencionista puede completarla.');
     }
-    const checked = checkAnswers(ctx, loadTemplate(ctx, inspection.template_id), ctx.body.answers);
+    const template = loadTemplate(ctx, inspection.template_id);
+    const checked = checkAnswers(ctx, template, ctx.body.answers);
+    const extra = checkExtra(template.fields, ctx.body.extra);
     const gps = readGps(ctx.body, ctx.now());
-    const stored = tx(ctx.db, () => applyAnswers(ctx, inspection, checked, gps));
+    const stored = tx(ctx.db, () => applyAnswers(ctx, inspection, checked, gps, extra));
     return { id: inspection.id, status: 'realizada', findings: stored.filter((a) => a.finding_id).length };
   });
 }

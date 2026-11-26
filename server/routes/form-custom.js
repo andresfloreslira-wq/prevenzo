@@ -13,8 +13,9 @@ import { cleanPermitCustom, cleanPermitDocRules, cleanRegisterCustom, newPermitK
 import { astTemplate, charlaTopics, cleanAstTemplate, cleanCharlaTopics, saveAstTemplate } from '../lib/ast.js';
 import { ACTIVITIES } from '../lib/ast-library.js';
 import { GUIDE_LIST } from '../lib/ast-guide.js';
+import { cleanTemplateFields, fieldsFromDocx } from '../lib/form-fields.js';
 import { checklistFromDocx } from '../lib/checklist-import.js';
-import { DOCX_MIME, decodeDataUrl } from '../lib/uploads.js';
+import { DOCX_MIME, decodeDataUrl, readStored } from '../lib/uploads.js';
 
 const P = { perm: 'config.write' };
 
@@ -48,8 +49,8 @@ export default function register(router) {
     const registers = REGISTER_KEYS
       .filter((k) => (REGISTERS[k].program ? hasModule({ modules: mods }, progMod(REGISTERS[k].program)) : hasModule({ modules: mods }, 'sgi')))
       .map((k) => ({ key: k, label: REGISTERS[k].label, group: REGISTERS[k].program ? (PROGRAMS[REGISTERS[k].program]?.label ?? 'Organismo administrador') : 'Sistema de gestión ISO', fields: REGISTERS[k].fields.filter((f) => !['norms', 'user', 'file'].includes(f.type)).map(({ k: fk, label, type, options, required }) => ({ k: fk, label, type, options, required: Boolean(required) })), custom: customs[k] ?? null }));
-    const templates = ctx.db.prepare('SELECT t.id, t.name, t.items_json, t.cargos, COALESCE(t.archived, 0) AS archived, (SELECT COUNT(*) FROM inspections i WHERE i.template_id = t.id) AS used FROM templates t WHERE t.org_id = ? ORDER BY t.name').all(ctx.user.org_id)
-      .map((t) => ({ id: t.id, name: t.name, items: JSON.parse(t.items_json), cargos: templateCargos(t.cargos), used: t.used, archived: Boolean(t.archived) }));
+    const templates = ctx.db.prepare('SELECT t.id, t.name, t.items_json, t.fields_json, t.cargos, COALESCE(t.archived, 0) AS archived, (SELECT COUNT(*) FROM inspections i WHERE i.template_id = t.id) AS used FROM templates t WHERE t.org_id = ? ORDER BY t.name').all(ctx.user.org_id)
+      .map((t) => ({ id: t.id, name: t.name, items: JSON.parse(t.items_json), fields: JSON.parse(t.fields_json || '[]'), cargos: templateCargos(t.cargos), used: t.used, archived: Boolean(t.archived) }));
     const cargos = listCargos(ctx.db, ctx.user.org_id).map((c) => ({ id: c.id, name: c.name }));
     const permits = hasModule({ modules: mods }, 'permisos') ? Object.entries(permitTypesFor(ctx.db, ctx.user.org_id)).map(([key, t]) => ({ key, name: t.name, checklist: t.checklist, sections: t.sections ?? [], requiredDoc: t.requiredDoc ?? '', requiredDocs: t.requiredDocs ?? [], requiresAst: t.requiresAst !== false, requiresCharla: t.requiresCharla !== false, measurements: t.measurements ?? [], builtin: t.builtin, customized: Boolean(t.customized), disabled: Boolean(t.disabled), removed: Boolean(t.removed), default_name: PERMIT_TYPES[key]?.name ?? null })) : null;
     const docTypes = ctx.db.prepare('SELECT name FROM document_types WHERE org_id = ? AND COALESCE(archived, 0) = 0 ORDER BY name').all(ctx.user.org_id).map((d) => d.name);
@@ -68,7 +69,8 @@ export default function register(router) {
     if (!t) throw new HttpError(404, 'La plantilla no existe.');
     const name = str(ctx.body.name, 'El nombre', { max: 120 });
     if (ctx.db.prepare('SELECT 1 FROM templates WHERE org_id = ? AND name = ? AND id <> ?').get(ctx.user.org_id, name, t.id)) throw new HttpError(409, 'Ya existe una plantilla con ese nombre.');
-    ctx.db.prepare('UPDATE templates SET name = ?, items_json = ?, cargos = ? WHERE id = ?').run(name, JSON.stringify(cleanItems(ctx.body.items)), ctx.body.cargos !== undefined ? cargosField(ctx, ctx.body.cargos) : t.cargos, t.id);
+    const fields = ctx.body.fields !== undefined ? cleanTemplateFields(ctx.body.fields) : JSON.parse(t.fields_json || '[]');
+    ctx.db.prepare('UPDATE templates SET name = ?, items_json = ?, cargos = ?, fields_json = ? WHERE id = ?').run(name, JSON.stringify(cleanItems(ctx.body.items)), ctx.body.cargos !== undefined ? cargosField(ctx, ctx.body.cargos) : t.cargos, fields.length ? JSON.stringify(fields) : null, t.id);
     return { ok: true };
   });
 
@@ -80,7 +82,20 @@ export default function register(router) {
     if (!r.items.length) throw new HttpError(422, 'No encontré preguntas en el Word. El checklist debe estar en una tabla con columnas de respuesta (SI / NO / N/A, Cumple / No cumple…) o como lista numerada.');
     let name = r.name || 'Checklist';
     for (let i = 2; ctx.db.prepare('SELECT 1 FROM templates WHERE org_id = ? AND name = ?').get(ctx.user.org_id, name); i++) name = `${r.name} (${i})`.slice(0, 120);
-    return { ...r, name };
+    // Además de las preguntas: los datos que el formato pide llenar (patente, kilometraje, resultado, firma…).
+    const extra = await fieldsFromDocx(buf);
+    return { ...r, name, fields: extra.fields, fields_source: extra.source };
+  });
+
+  // Checklist que ya tiene su Word como formato: lee de ahí los datos que pide llenar (no guarda; se revisa en el editor).
+  router.add('POST', '/api/templates/:id/read-fields', P, async (ctx) => {
+    const t = ctx.db.prepare('SELECT id FROM templates WHERE id = ? AND org_id = ?').get(ctx.params.id, ctx.user.org_id);
+    if (!t) throw new HttpError(404, 'La plantilla no existe.');
+    const file = ctx.db.prepare(`SELECT f.* FROM form_templates ft JOIN files f ON f.id = ft.file_id
+      WHERE ft.org_id = ? AND ft.kind = 'inspeccion' AND ft.inspection_template_id = ? AND ft.active = 1 ORDER BY ft.created_at DESC LIMIT 1`).get(ctx.user.org_id, t.id);
+    if (!file) throw new HttpError(404, 'Este checklist no tiene un Word como formato. Cárgalo con 📎 Formato.');
+    const r = await fieldsFromDocx(readStored(ctx.dataDir, file));
+    return { fields: r.fields, source: r.source };
   });
 
   router.add('POST', '/api/templates/:id/duplicate', P, (ctx) => {
@@ -89,7 +104,7 @@ export default function register(router) {
     let name = `${t.name} (copia)`;
     for (let i = 2; ctx.db.prepare('SELECT 1 FROM templates WHERE org_id = ? AND name = ?').get(ctx.user.org_id, name); i++) name = `${t.name} (copia ${i})`;
     const id = randomUUID();
-    ctx.db.prepare('INSERT INTO templates (id, org_id, name, items_json) VALUES (?,?,?,?)').run(id, ctx.user.org_id, name.slice(0, 120), t.items_json);
+    ctx.db.prepare('INSERT INTO templates (id, org_id, name, items_json, fields_json) VALUES (?,?,?,?,?)').run(id, ctx.user.org_id, name.slice(0, 120), t.items_json, t.fields_json);
     return new Reply(201, { id, name });
   });
 

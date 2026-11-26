@@ -145,6 +145,8 @@ const ADDED_COLUMNS = [
   ['document_types', 'job_titles', 'TEXT'],
   // Checklist en terreno asignados a cargos (JSON con ids de job_profiles; vacío = todos).
   ['templates', 'cargos', 'TEXT'],
+  ['templates', 'fields_json', 'TEXT'],
+  ['inspections', 'extra_json', 'TEXT'],
   // Formato propio de un tipo de permiso de trabajo.
   ['form_templates', 'permit_type', 'TEXT'],
 ];

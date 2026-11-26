@@ -76,7 +76,7 @@ const LABEL_INDEX = (() => {
   return m;
 })();
 
-function labelKey(text) {
+export function labelKey(text) {
   const t = norm(text);
   if (!t || t.length > 60) return null;
   if (LABEL_INDEX.has(t)) return LABEL_INDEX.get(t);
@@ -427,7 +427,7 @@ function dataUrlPng(dataUrl) {
 // ───────────── Formato con casillas (AST guiada) ─────────────
 // Casillas ☐ de una celda, cada una con el texto escrito hasta la casilla siguiente.
 const BOX_ALL = /[☐□❑▢◻]/g;
-function boxesOf(tc) {
+export function boxesOf(tc) {
   const out = [];
   let cur = null;
   for (const n of findAll(tc, 'w:t')) {
@@ -484,6 +484,19 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
   const wanted = (g.cells ?? []).filter((c) => c.value).map((c) => ({ value: c.value, side: Boolean(c.side), keys: c.labels.map(norm) }));
   const signs = (g.signs ?? []).filter((x) => x.name || x.signature).map((x) => ({ ...x, keys: x.labels.map(norm) }));
   const parentOf = (node) => { const visit = (p) => { for (const c of p.children ?? []) { if (c === node) return p; const f = c.name ? visit(c) : null; if (f) return f; } return null; }; return visit(root); };
+
+  // Texto libre (observaciones): va en la tabla vacía que sigue a su título, una línea por fila.
+  for (const b of g.blocks ?? []) {
+    let hit = false;
+    for (const node of findAll(root, 'w:body')[0]?.children ?? []) {
+      if (node.name === 'w:p') { const t = norm(textOf(node)); if (t) hit = t === norm(b.after); continue; }
+      if (node.name !== 'w:tbl' || !hit) continue;
+      const cells = kids(node, 'w:tr').map((tr) => kid(tr, 'w:tc')).filter((tc) => tc && textOf(tc).trim() === '');
+      const lines = String(b.text).split('\n').map((l) => l.trim()).filter(Boolean);
+      cells.forEach((tc, i) => { const line = i === cells.length - 1 ? lines.slice(i).join(' · ') : lines[i]; if (line) setCellText(tc, line); });
+      break;
+    }
+  }
 
   for (const table of tables) {
     const rows = table.rows.map((r) => ({ row: r, cells: r.cells.map((c) => ({ cell: c, boxes: boxesOf(c.node) })) }));
@@ -609,21 +622,40 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
   }
 }
 
-// «Nombre: ____  Hora: __:__  Firma: ____» en un mismo recuadro: escribe el nombre y la hora, y pone la firma junto a su etiqueta.
+// Bloque de firma: «Nombre: ____  Hora: __:__  Firma: ____» en una línea, o en varias con la línea para firmar y «Firma» debajo.
 function signCell(tc, { name, time, signature }, putImage) {
-  for (const p of kids(tc, 'w:p')) {
+  const png = dataUrlPng(signature);
+  const ps = kids(tc, 'w:p');
+  let placed = false;
+  for (const p of ps) {
     for (const n of findAll(p, 'w:t')) {
       const node = n.children?.[0];
-      if (node?.text === undefined || !/nombre\s*:|firma\s*:/i.test(node.text)) continue;
+      if (node?.text === undefined) continue;
       let t = node.text;
-      if (name) t = t.replace(/(nombre\s*:)[\s_]*(?=hora\s*:|firma\s*:|$)/i, (_, l) => `${l} ${escText(name)}    `);
-      if (time) t = t.replace(/(hora\s*:)[\s_:]*(?=firma\s*:|$)/i, (_, l) => `${l} ${time}    `);
-      const png = dataUrlPng(signature);
-      if (png && /firma\s*:/i.test(t)) { t = t.replace(/(firma\s*:)[\s_]*$/i, '$1 '); node.text = t; putImage(tc, png, 3.5, 1, p); return; }
-      node.text = t;
-      return;
+      if (name) t = t.replace(/(nombre\s*:)[\s_]*(?=hora\s*:|fecha\s*:|firma\s*:|$)/i, (_, l) => `${l} ${escText(name)}    `);
+      if (time) t = t.replace(/(hora\s*:)[\s_:]*(?=fecha\s*:|firma\s*:|$)/i, (_, l) => `${l} ${time}    `);
+      if (png && !placed && /firma\s*:/i.test(t)) { node.text = t.replace(/(firma\s*:)[\s_]*$/i, '$1 '); placed = true; putImage(tc, png, 3.5, 1, p); continue; }
+      node.text = t.replace(/\s+$/, (m) => (m.length > 3 ? '' : m));
     }
   }
+  if (!png || placed) return;
+  // La firma va sobre la línea: en el renglón vacío que la antecede o, si no hay, en la misma línea.
+  const at = ps.findIndex((p) => norm(textOf(p)) === 'firma');
+  const line = at > 0 && /_{5,}/.test(textOf(ps[at - 1])) ? ps[at - 1] : null;
+  if (!line) return;
+  const target = at > 1 && textOf(ps[at - 2]).trim() === '' ? ps[at - 2] : line;
+  target.selfClosing = false;
+  // Misma alineación que la línea, para que la firma quede sobre ella.
+  const jc = kid(kid(line, 'w:pPr'), 'w:jc');
+  if (target !== line && jc) {
+    let pPr = kid(target, 'w:pPr');
+    if (!pPr) { pPr = el('w:pPr'); target.children.unshift(pPr); }
+    pPr.selfClosing = false;
+    pPr.children = pPr.children.filter((c) => c.name !== 'w:jc');
+    const i = pPr.children.findIndex((c) => ['w:textDirection', 'w:textAlignment', 'w:outlineLvl', 'w:rPr', 'w:sectPr', 'w:pPrChange'].includes(c.name));
+    pPr.children.splice(i < 0 ? pPr.children.length : i, 0, clone(jc));
+  }
+  putImage(tc, png, 3.5, 1, target);
 }
 
 // data: { fields: {clave: texto | dataURL de firma}, marks: [claves], attendees: [{ name, rut, cargo, empresa, firma }], answers: [{ num, answer: 'si'|'no'|'na' }] }

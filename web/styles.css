@@ -940,3 +940,19 @@ input[type="file"]::file-selector-button{font:inherit;font-weight:500;padding:8p
 .ag-st-h{flex-wrap:wrap}.ag-st-h .dict-btn{order:9;margin-left:auto}
 :not(label):not(.field)>.dict-btn{display:flex;margin-left:auto}
 @media (max-width:860px){.dict-btn{min-height:40px;padding:6px 14px 6px 10px;font-size:13.5px}}
+
+/* Datos del checklist además de sus preguntas (patente, kilometraje, resultado, firma) */
+.x-box{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:10px;background:var(--card,#fff)}
+.x-box h4{margin:0;font-size:.82rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.x-box fieldset{border:0;padding:0;margin:0;display:grid;gap:6px}
+.x-box fieldset legend{padding:0;margin-bottom:4px;font-weight:600}
+.x-box fieldset .chk{display:flex;gap:8px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:8px;font-weight:500}
+.x-box fieldset .chk:has(input:checked){border-color:var(--signal,#f28c28);background:color-mix(in srgb,var(--signal,#f28c28) 9%,transparent)}
+.x-req{color:#c0392b;font-weight:700}
+.x-f.miss{outline:2px solid #c0392b;outline-offset:4px;border-radius:6px}
+.x-data{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 14px;margin:8px 0 14px}
+.x-data dt{font-size:.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.x-data dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.ff-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px;align-items:center;margin-bottom:8px}
+.ff-row .ff-o{grid-column:1/-1}
+@media (max-width:640px){.ff-row{grid-template-columns:minmax(0,1fr) auto}.ff-row .ff-l{grid-column:1/-1}}

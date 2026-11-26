@@ -8,6 +8,7 @@ import { photosFromInput } from '../img.js';
 import { areaDatalist, pageHead, photoField, siteOptions, userOptions } from './shared.js';
 import { openFinding } from './hallazgos.js';
 import { deleteButton, deleteRecord } from '../delete.js';
+import { createSigPad } from '../sigpad.js';
 
 let tab = 'programada';
 
@@ -60,6 +61,8 @@ async function openDetail(id, onChange = () => {}) {
     ${closeButton}<h3>${insp.template_name}</h3>
     <div class="hint">${insp.site_name} · ${fmtDateTime(insp.performed_at)} · ${insp.inspector_name}</div>
     <p>${gpsLink(insp)}</p>
+    ${(insp.fields ?? []).some((f) => insp.extra?.[f.k]) ? html`<dl class="x-data">${insp.fields.filter((f) => insp.extra?.[f.k]).map((f) => html`<div><dt>${f.label}</dt>
+      <dd>${f.type === 'signature' ? html`<img src="${insp.extra[f.k]}" alt="Firma" style="height:54px;max-width:100%">` : insp.extra[f.k]}</dd></div>`)}</dl>` : ''}
     <ul class="timeline">${insp.items.map((it) => {
       const a = byId.get(it.id);
       return html`<li><b>${it.text}</b><br><span class="pill ${a?.result === 'no_cumple' ? 'crit' : a?.result === 'cumple' ? 'ok' : 'mute'}">${{ cumple: 'Cumple', no_cumple: 'No cumple', na: 'No aplica' }[a?.result] ?? '—'}</span>
@@ -113,11 +116,28 @@ async function openChecklist({ inspectionId = null, siteId, templateId }, onDone
     template = templates.find((t) => t.id === templateId);
     if (!template && inspectionId) {
       const insp = await api.get(`/api/inspections/${inspectionId}`);
-      template = { id: insp.template_id, name: insp.template_name, items: insp.items };
+      template = { id: insp.template_id, name: insp.template_name, items: insp.items, fields: insp.fields };
     }
   } catch (err) { showError(err); return; }
   if (!template) { toast('No se encontró la plantilla.', 'err'); return; }
   const site = state.sites.find((s) => s.id === siteId);
+
+  // Datos que pide el checklist además de sus preguntas: los cortos van arriba; observaciones, resultado y firma, al final.
+  const fields = template.fields ?? [];
+  const memoKey = `pz-x-${template.id}`;
+  let memo = {};
+  try { memo = JSON.parse(localStorage.getItem(memoKey) ?? '{}') ?? {}; } catch { /* sin memoria en este navegador */ }
+  const req = (f) => (f.required ? html` <span class="x-req" title="Obligatorio">*</span>` : '');
+  const fieldHtml = (f) => (f.type === 'select'
+    ? html`<fieldset class="x-f" data-x="${f.k}"><legend>${f.label}${req(f)}</legend>${f.options.map((o) => html`<label class="chk"><input type="radio" name="x-${f.k}" value="${o}"> ${o}</label>`)}</fieldset>`
+    : f.type === 'signature'
+      ? html`<div class="field x-f" data-x="${f.k}"><span>${f.label}${req(f)}</span><div class="sigwrap"><canvas aria-label="Zona de firma"></canvas></div><button class="linkbtn" type="button" data-x-clear="${f.k}">Borrar firma</button></div>`
+      : f.type === 'textarea'
+        ? html`<label class="x-f" data-x="${f.k}" for="x-${f.k}">${f.label}${req(f)}<textarea id="x-${f.k}" maxlength="2000"></textarea></label>`
+        : html`<label class="x-f" data-x="${f.k}" for="x-${f.k}">${f.label}${req(f)}<input id="x-${f.k}" maxlength="200" ${f.type === 'number' ? html`inputmode="decimal"` : ''} value="${f.type === 'text' ? memo[f.k] ?? '' : ''}" autocomplete="off"></label>`);
+  const top = fields.filter((f) => ['text', 'number'].includes(f.type));
+  const LAST = ['textarea', 'select', 'signature'];
+  const bottom = fields.filter((f) => LAST.includes(f.type)).sort((a, b) => LAST.indexOf(a.type) - LAST.indexOf(b.type));
 
   const drawer = openDrawer(html`
     ${closeButton}<h3>${template.name}</h3><div class="hint">${site?.name ?? ''}</div>
@@ -126,6 +146,7 @@ async function openChecklist({ inspectionId = null, siteId, templateId }, onDone
       <div class="chk-ticks" aria-hidden="true">${template.items.map(() => html`<i></i>`)}</div>
     </div>
     <form class="form" id="check-form">
+      ${top.length ? html`<div class="x-box"><h4>Datos del registro</h4>${top.map(fieldHtml)}</div>` : ''}
       ${template.items.map((it, n) => html`<div class="qa" data-item="${it.id}">
         <div class="q"><span class="qn">${n + 1}</span><span>${it.text}</span></div>
         <div class="seg">
@@ -144,11 +165,25 @@ async function openChecklist({ inspectionId = null, siteId, templateId }, onDone
         </div>
       </div>`)}
       ${areaDatalist()}
+      ${bottom.length ? html`<div class="x-box"><h4>Para terminar</h4>${bottom.map(fieldHtml)}</div>` : ''}
       <div class="chk-save">
         <div data-gps-slot></div>
         <button class="btn primary" type="submit" id="chk-submit">Guardar inspección</button>
       </div>
     </form>`);
+
+  // Firmas: el lienzo se prepara con el panel ya en pantalla.
+  const pads = new Map(fields.filter((f) => f.type === 'signature').map((f) => [f.k, createSigPad($(`[data-x="${f.k}"] canvas`, drawer))]));
+  drawer.addEventListener('click', (e) => { const k = e.target.closest('[data-x-clear]')?.dataset.xClear; if (k) pads.get(k)?.clear(); });
+  const readExtra = () => {
+    const extra = {};
+    for (const f of fields) {
+      const v = f.type === 'signature' ? (pads.get(f.k).isEmpty() ? '' : pads.get(f.k).toDataURL())
+        : f.type === 'select' ? $(`input[name="x-${f.k}"]:checked`, drawer)?.value ?? '' : $(`#x-${f.k}`, drawer).value.trim();
+      if (v) extra[f.k] = v;
+    }
+    return extra;
+  };
 
   // GPS de la inspección (lo heredan sus hallazgos y fotos); sin GPS se guarda igual.
   const gps = startGps(drawer);
@@ -191,6 +226,16 @@ async function openChecklist({ inspectionId = null, siteId, templateId }, onDone
     e.preventDefault();
     const missing = template.items.filter((it) => !$(`input[name="r-${it.id}"]:checked`, drawer));
     if (missing.length) { goPending(true); toast(`Faltan ${missing.length} punto(s) por responder: quedaron marcados en rojo.`, 'err'); return; }
+    const extra = readExtra();
+    const lacking = fields.filter((f) => f.required && !extra[f.k]);
+    $$('.x-f', drawer).forEach((n) => n.classList.toggle('miss', lacking.some((f) => f.k === n.dataset.x)));
+    if (lacking.length) {
+      $(`[data-x="${lacking[0].k}"]`, drawer).scrollIntoView({ block: 'center' });
+      toast(`Falta completar: ${lacking.map((f) => f.label).join(', ')}.`, 'err');
+      return;
+    }
+    // Lo que no cambia de un día a otro (patente, RUT) queda recordado en este teléfono para la próxima vez.
+    try { localStorage.setItem(memoKey, JSON.stringify(Object.fromEntries(fields.filter((f) => f.type === 'text' && extra[f.k]).map((f) => [f.k, extra[f.k]])))); } catch { /* sin memoria */ }
     await busy($('button[type="submit"]', e.target), async () => {
       try {
         const answers = [];
@@ -208,8 +253,8 @@ async function openChecklist({ inspectionId = null, siteId, templateId }, onDone
         }
         const failed = answers.filter((a) => a.result === 'no_cumple').length;
         const res = inspectionId
-          ? await submit(`/api/inspections/${inspectionId}/complete`, { answers, ...gps.fields() }, `Inspección: ${template.name}`)
-          : await submit('/api/inspections', { id: newId(), site_id: siteId, template_id: template.id, scheduled_for: todayISO(), answers, ...gps.fields() }, `Inspección: ${template.name}`);
+          ? await submit(`/api/inspections/${inspectionId}/complete`, { answers, extra, ...gps.fields() }, `Inspección: ${template.name}`)
+          : await submit('/api/inspections', { id: newId(), site_id: siteId, template_id: template.id, scheduled_for: todayISO(), answers, extra, ...gps.fields() }, `Inspección: ${template.name}`);
         closeDrawer();
         toast(res.queued ? 'Sin conexión: guardada en el teléfono. Se enviará sola.' : `Inspección guardada. ${failed} hallazgo(s) creado(s).`);
         tab = 'realizada';

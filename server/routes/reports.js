@@ -105,12 +105,17 @@ function charlaReport(ctx) {
 function inspectionReport(ctx) {
   const scope = scopeClause(ctx, 'i.site_id');
   const i = ctx.db
-    .prepare(`SELECT i.*, s.name AS site_name, t.name AS template_name, t.items_json, u.full_name AS inspector_name FROM inspections i
+    .prepare(`SELECT i.*, s.name AS site_name, t.name AS template_name, t.items_json, t.fields_json, u.full_name AS inspector_name FROM inspections i
               JOIN sites s ON s.id = i.site_id JOIN templates t ON t.id = i.template_id JOIN users u ON u.id = i.inspector_id
               WHERE i.id = ? AND i.org_id = ?${scope.sql}`)
     .get(ctx.params.id, ctx.user.org_id, ...scope.params);
   if (!i) throw new HttpError(404, 'La inspección no existe.');
   if (i.status !== 'realizada') throw new HttpError(409, 'La inspección aún no se realiza.');
+  // Datos del registro que pide el checklist (patente, kilometraje, resultado…) y la firma de quien lo hizo.
+  const extra = JSON.parse(i.extra_json || '{}');
+  const extraFields = JSON.parse(i.fields_json || '[]').filter((f) => extra[f.k]);
+  const extraHtml = extraFields.filter((f) => f.type !== 'signature').map((f) => `<div><b>${esc(f.label)}</b>${esc(extra[f.k])}</div>`).join('');
+  const signature = extraFields.find((f) => f.type === 'signature');
   const items = JSON.parse(i.items_json);
   const byId = new Map(JSON.parse(i.answers_json ?? '[]').map((a) => [a.item_id, a]));
   const findings = new Map(ctx.db.prepare('SELECT id, number FROM findings WHERE inspection_id = ?').all(i.id).map((f) => [f.id, f.number]));
@@ -118,7 +123,7 @@ function inspectionReport(ctx) {
   const answered = [...byId.values()];
   const count = (r) => answered.filter((a) => a.result === r).length;
   const body = `<div class="meta"><div><b>Plantilla</b>${esc(i.template_name)}</div><div><b>Obra</b>${esc(i.site_name)}</div><div><b>Fecha y hora</b>${esc(fmtDateTime(i.performed_at))}</div>
-<div><b>Inspector</b>${esc(i.inspector_name)}</div><div><b>Resultado</b>${count('cumple')} cumple · ${count('no_cumple')} no cumple · ${count('na')} N/A</div></div>
+<div><b>Inspector</b>${esc(i.inspector_name)}</div><div><b>Resultado</b>${count('cumple')} cumple · ${count('no_cumple')} no cumple · ${count('na')} N/A</div>${extraHtml}</div>
 ${gpsBlock({ lat: i.lat, lon: i.lon, accuracy: i.gps_accuracy, at: i.gps_at, label: 'Ubicación GPS de la inspección' })}
 <table><thead><tr><th>#</th><th>Punto de verificación</th><th>Resultado</th><th>Observación</th></tr></thead><tbody>
 ${items.map((it, k) => {
@@ -127,7 +132,8 @@ ${items.map((it, k) => {
     const f = a?.finding_id && findings.has(a.finding_id) ? ` · hallazgo H-${String(findings.get(a.finding_id)).padStart(4, '0')}` : '';
     return `<tr><td>${k + 1}</td><td>${esc(it.text)}</td><td><span class="pill ${cls}">${label}</span></td><td>${esc(a?.note ?? '')}${esc(f)}</td></tr>`;
   }).join('')}</tbody></table>
-<table style="margin-top:40px"><tbody><tr><td style="border:0;padding-top:40px;border-top:1px solid #333;width:45%">Firma inspector</td><td style="border:0;width:10%"></td><td style="border:0;padding-top:40px;border-top:1px solid #333;width:45%">Firma responsable del área</td></tr></tbody></table>`;
+${signature ? `<div style="margin-top:28px;height:0"><img src="${esc(extra[signature.k])}" alt="" style="height:58px;max-width:45%"></div>` : ''}
+<table style="margin-top:${signature ? 26 : 40}px"><tbody><tr><td style="border:0;padding-top:40px;border-top:1px solid #333;width:45%">${signature ? esc(signature.label) : 'Firma inspector'}</td><td style="border:0;width:10%"></td><td style="border:0;padding-top:40px;border-top:1px solid #333;width:45%">Firma responsable del área</td></tr></tbody></table>`;
   return htmlReply(reportPage({ org: orgOf(ctx), title: 'Registro de inspección', subtitle: `${i.template_name} · ${i.site_name}`, body, client: clientOf(ctx, i.site_id) }));
 }
 
