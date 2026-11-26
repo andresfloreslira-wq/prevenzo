@@ -1,4 +1,5 @@
 import { $, $$, html, mount, raw } from './util.js';
+import { initDictation } from './dictation.js';
 import { ApiError, NetworkError, api, cachedGet, clearCache } from './api.js';
 import { can, canAny, hasModule, resetState, state } from './state.js';
 import { clearQueue, flush, pendingCount } from './offline.js';
@@ -323,6 +324,8 @@ async function logout() {
   clearQueue();
   renderLogin();
 }
+
+initDictation();
 
 async function start() {
   try {

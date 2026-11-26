@@ -75,9 +75,9 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
     work: () => html`${head(html`<p class="hint">${guide.intro} <button class="linkbtn" type="button" data-act="full">Usar el formato completo</button></p>`)}
       <form class="form" id="ag-form">
         <label for="ag-site">Obra o contrato<select id="ag-site">${siteOptions(d.site_id)}</select></label>
-        <label for="ag-addr">Dirección exacta del trabajo<input id="ag-addr" required maxlength="200" value="${d.address}" placeholder="Calle, número y comuna" autocomplete="off"></label>
+        <label for="ag-addr">Dirección exacta del trabajo<input id="ag-addr" data-dictate required maxlength="200" value="${d.address}" placeholder="Calle, número y comuna" autocomplete="off"></label>
         <div><b class="ag-q">¿Qué trabajo van a hacer?</b><span class="hint"> Marca uno o más</span>${chips('type', guide.types.map((t) => [t.id, t.label]), d.types)}</div>
-        <label for="ag-other" id="ag-other-l" ${d.types.some((id) => guide.types.find((t) => t.id === id)?.other) ? '' : 'hidden'}>¿Cuál otro trabajo?<input id="ag-other" maxlength="200" value="${d.other}"></label>
+        <label for="ag-other" id="ag-other-l" ${d.types.some((id) => guide.types.find((t) => t.id === id)?.other) ? '' : 'hidden'}>¿Cuál otro trabajo?<input id="ag-other" data-dictate maxlength="200" value="${d.other}"></label>
         <div class="row2">${guide.fields.map((f) => html`<label>${f.label}<input data-field="${f.k}" maxlength="80" value="${d.fields[f.k] ?? ''}" autocomplete="off"></label>`)}</div>
         <div class="row2"><div><b class="ag-q">Turno</b><div class="seg" style="margin-top:6px"><label><input type="radio" name="shift" value="dia" ${d.shift === 'dia' ? 'checked' : ''}>Día</label><label><input type="radio" name="shift" value="noche" ${d.shift === 'noche' ? 'checked' : ''}>Noche</label></div></div>
           <div><b class="ag-q">Clima al iniciar</b>${chips('weather', guide.weather.map((w) => [w, w]), d.weather)}</div></div>
@@ -117,7 +117,7 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
       <form class="form" id="ag-form">
         <div id="ag-steps">${d.steps.map((s, i) => html`<div class="ag-st" data-st data-rid="${s.risk_id ?? ''}">
           <div class="ag-st-h"><span class="qn">${i + 1}</span><textarea data-f="text" rows="2" maxlength="300" placeholder="¿Qué voy a hacer?" aria-label="Paso ${i + 1}">${s.text}</textarea><button class="btn small" type="button" data-act="rm-step" data-i="${i}" aria-label="Quitar paso ${i + 1}">✕</button></div>
-          <label>¿Qué puede pasar?<input data-f="risk" list="ag-risks" maxlength="300" value="${s.risk}"></label>
+          <label>¿Qué puede pasar?<input data-f="risk" data-dictate list="ag-risks" maxlength="300" value="${s.risk}"></label>
           <label>¿Cómo lo evito?<textarea data-f="control" rows="2" maxlength="600">${s.control}</textarea></label></div>`)}</div>
         <button class="btn small" type="button" data-act="add-step">+ Agregar paso</button>
         ${foot()}
