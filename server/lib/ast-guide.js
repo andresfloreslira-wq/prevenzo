@@ -104,13 +104,13 @@ const ALUMBRADO = {
     R('cortes', 'B3·B4', 'Cortes y golpes con herramientas', 'Cortes, contusiones y atrapamiento de manos',
       ['Guantes de cabritilla o anticorte', 'Herramientas en buen estado', 'Manos fuera de la línea de fuego'], ['Guantes de cabritilla']),
     R('particulas', 'H2', 'Proyección de partículas', 'Lesión ocular y heridas en el rostro', ['Lentes de seguridad', 'Careta facial (esmeril, corte)']),
-    R('soldadura', 'Q1', 'Soldadura: quemaduras, humos, incendio', 'Quemaduras, intoxicación por humos e incendio',
+    R('soldadura', 'J·O1', 'Soldadura: quemaduras, humos, incendio', 'Quemaduras, intoxicación por humos e incendio',
       ['Ropa y careta de soldador', 'Biombo', 'Extintor PQS a mano', 'Sin combustibles cerca'], ['Ropa de soldador']),
     R('excavacion', 'A2·B1', 'Excavación: derrumbe o caída a zanja', 'Atrapamiento por derrumbe, caída a la zanja o daño a servicios',
       ['Detección de servicios subterráneos', 'Barreras y señalización', 'Material a más de 0,6 m del borde', 'Taludes o entibación']),
     R('sobreesfuerzo', 'R1', 'Sobreesfuerzo (luminarias, postes, cables)', 'Lesión lumbar o musculoesquelética',
       ['Máximo 25 kg por persona', 'Levantar entre dos o con ayuda mecánica', 'Postura correcta']),
-    R('uv', 'P1·P5', 'Radiación UV, calor o frío', 'Golpe de calor, quemaduras solares o hipotermia',
+    R('uv', 'P4·P5·P6', 'Radiación UV, calor o frío', 'Golpe de calor, quemaduras solares o hipotermia',
       ['Bloqueador solar', 'Hidratación', 'Legionario / manga larga', 'Pausas'], ['Bloqueador solar / legionario']),
     R('agresion', 'C1·C2', 'Agresión de terceros / mordedura de perros', 'Lesiones y mordeduras',
       ['No confrontar: retirarse y avisar', 'Trabajar siempre en pareja', 'Observar el entorno antes de bajar']),
@@ -130,6 +130,17 @@ const ALUMBRADO = {
     { id: 'c8', text: '¿Se hizo la charla operacional y todos entienden los pasos y riesgos de la tarea?' },
     { id: 'c9', text: '¿Todos saben a quién llamar en emergencia (ACHS 1404) y dónde está el centro asistencial más cercano?' },
   ],
+  // Etiquetas del formato Word de la empresa (F020): Prevenzo escribe cada dato en el recuadro que lleva esa etiqueta
+  // y marca cada casilla por su texto.
+  doc: {
+    date: ['Fecha'], start: ['Hora inicio', 'Hora de inicio'], end: ['Hora término', 'Hora de término'],
+    address: ['Comuna / dirección exacta del trabajo', 'Dirección exacta del trabajo', 'Dirección del trabajo', 'Dirección'],
+    supervisor: ['Supervisor a cargo', 'Supervisor', 'Jefe de cuadrilla'],
+    shift: { dia: 'Día', noche: 'Noche' },
+    stop: { no: 'No fue necesario', yes: 'Sí → complete abajo', reason: ['Motivo de la detención'], fixed: ['Qué se corrigió'], resume: ['Reanudación autorizada por'] },
+    approve: ['Supervisor que revisa y aprueba el AST'],
+    vb: ['V°B° Prevención de Riesgos'],
+  },
   stop: {
     title: 'Política «Detenerse» (B&M-SGI-HSEQ-POL-001)',
     steps: ['DETENER y asegurar el área', 'INFORMAR al supervisor', 'EVALUAR con supervisor y Prevención', 'CORREGIR el riesgo', 'REANUDAR solo con autorización'],
@@ -274,4 +285,69 @@ export function parseGuideAi(guide, answer) {
   } catch {
     return null;
   }
+}
+
+// ───────────── Formato Word de la empresa ─────────────
+// Lo que se escribe y se marca en el Word de la AST (lo usa fillDocx): cada casilla se ubica por su texto.
+// who: { emitter, signature, date, start, end, authorizer: { name, signature, time, prevention } | null }
+export function guideDocData(guide, ast, who) {
+  const g = ast.guide;
+  const d = guide.doc ?? {};
+  const typeIds = new Set(g.types.map((t) => t.id));
+  const condIds = new Set(g.conditions.map((c) => c.id));
+  const typeLabel = (t) => (t.other ? 'Otro' : t.label);
+  const otherType = guide.types.find((t) => t.other && typeIds.has(t.id));
+  const known = new Set(guide.epp.map((e) => e.toLowerCase()));
+  const std = g.risks.filter((r) => r.id);
+  const auth = who.authorizer;
+  // Motivo «Otro» de la detención: el detalle se escribe en su misma línea.
+  const otherMotive = Boolean(g.stop?.note) && (g.stop.motives ?? []).includes('Otro');
+  // Quien autoriza: si el trabajo se detuvo, firma la reanudación; si no, el visto bueno de prevención o la aprobación del supervisor.
+  const approve = auth && !g.stopped && !auth.prevention ? auth : { name: who.emitter, signature: who.signature };
+  return {
+    cells: [
+      { labels: d.date ?? [], value: who.date },
+      { labels: d.start ?? [], value: who.start },
+      { labels: d.end ?? [], value: who.end },
+      ...guide.fields.map((f) => ({ labels: [f.label], value: g.fields.find((x) => x.k === f.k)?.value })),
+      { labels: d.address ?? [], value: ast.area },
+      { labels: d.supervisor ?? [], value: who.emitter },
+      { labels: d.stop?.reason ?? [], value: otherMotive ? null : g.stop?.note, side: true },
+      { labels: d.stop?.fixed ?? [], value: g.stopped && auth ? auth.note : null, side: true },
+    ],
+    sections: [
+      { all: guide.types.map(typeLabel), on: guide.types.filter((t) => typeIds.has(t.id)).map(typeLabel), other: otherType ? g.types.find((t) => t.id === otherType.id)?.label : null },
+      { all: guide.conditions.map((c) => c.label), on: guide.conditions.filter((c) => condIds.has(c.id)).map((c) => c.label), extra: g.notes ? [g.notes] : [], extra_label: 'Observaciones' },
+      { all: guide.epp, on: ast.epp, extra: ast.epp.filter((e) => !known.has(e.toLowerCase())), extra_label: 'Otro EPP' },
+      ...(d.shift ? [{ all: Object.values(d.shift), on: [d.shift[g.shift]].filter(Boolean) }] : []),
+      { all: guide.weather, on: g.weather },
+      ...(d.stop ? [{ all: [d.stop.no, d.stop.yes], on: [g.stopped ? d.stop.yes : d.stop.no] }] : []),
+      { all: guide.stop.motives, on: g.stop?.motives ?? [], other: otherMotive ? g.stop.note : null },
+    ],
+    rows: guide.risks.map((r) => { const sel = std.find((x) => x.id === r.id); return { anchor: r.label, on: Boolean(sel), labels: sel?.measures ?? [] }; }),
+    other_rows: g.risks.filter((r) => !r.id).map((r) => ({ label: `${r.label}${r.code ? ` (${r.code})` : ''}`, measures: r.measures })),
+    checks: g.checks.map((c) => ({ text: c.text, answer: c.answer })),
+    steps: ast.steps.slice(1).map((s) => ({ text: s.text, risk: s.rows[0]?.hazard ?? '', control: s.rows.map((r) => r.control).filter(Boolean).join('; ') })),
+    signs: [
+      { labels: d.approve ?? [], name: approve.name, signature: approve.signature },
+      ...(auth && g.stopped ? [{ labels: d.stop?.resume ?? [], name: auth.name, time: auth.time, signature: auth.signature }] : []),
+      ...(auth && !g.stopped && auth.prevention ? [{ labels: d.vb ?? [], name: auth.name, signature: auth.signature }] : []),
+    ],
+  };
+}
+
+// AST de ejemplo (lo primero que propone la guía) para la vista previa del formato.
+export function guideSample(guide) {
+  const types = [guide.types[0].id];
+  const conditions = guide.conditions.filter((c) => !c.stop).slice(0, 2).map((c) => c.id);
+  const sug = suggestFor(guide, { types, conditions });
+  const built = buildGuidedAst(guide, {
+    types, conditions, address: '«Comuna / dirección del trabajo»', shift: 'noche', weather: guide.weather.slice(0, 1),
+    fields: Object.fromEntries(guide.fields.map((f) => [f.k, `«${f.label}»`])),
+    risks: sug.risks.map((id) => ({ id, measures: guide.risks.find((r) => r.id === id).measures.slice(0, 3) })),
+    checks: Object.fromEntries(guide.checks.map((c) => [c.id, 'si'])),
+    steps: sug.steps.map((s) => ({ text: s.text, risk: guide.risks.find((r) => r.id === s.risk)?.label ?? s.risk, control: s.control, risk_id: s.risk })),
+    epp: sug.epp,
+  }, { emitter: '«Supervisor»' });
+  return { ...built.ast, guide: built.guide };
 }

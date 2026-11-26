@@ -1,7 +1,7 @@
 // Formatos Word (.docx) de cada empresa: detecta qué rellenar y genera el documento lleno
 // sobre el archivo original (mismo logo, código, tablas y estilos).
 import { unzip, zip } from './zip.js';
-import { attr, clone, el, escText, findAll, kid, kids, parseXml, serializeXml, textOf, txt } from './xml.js';
+import { attr, clone, el, escText, findAll, kid, kids, parseXml, serializeXml, textOf, txt, unescText } from './xml.js';
 
 const DOC = 'word/document.xml';
 
@@ -397,6 +397,19 @@ function setCellText(tc, text, { append = false, center = false } = {}) {
   p.children.push(...textRuns(text, rPr));
 }
 
+// Fila nueva igual a la última del formato: vacía, pero con la misma letra y alineación de cada celda.
+function blankRow(template) {
+  const row = clone(template);
+  for (const tc of kids(row, 'w:tc')) {
+    for (const p of kids(tc, 'w:p')) {
+      const first = p.children.find((x) => x.name === 'w:r');
+      p.children = p.children.filter((x) => x.name !== 'w:r' || x === first);
+      if (first) { first.children = [...first.children.filter((c) => c.name === 'w:rPr'), el('w:t', ' xml:space="preserve"', [txt('')])]; first.selfClosing = false; }
+    }
+  }
+  return row;
+}
+
 function drawingRun(rid, id, cx, cy) {
   const xml = `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Firma ${id}"/>`
     + '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
@@ -411,6 +424,208 @@ function dataUrlPng(dataUrl) {
   return m ? Buffer.from(m[1], 'base64') : null;
 }
 
+// ───────────── Formato con casillas (AST guiada) ─────────────
+// Casillas ☐ de una celda, cada una con el texto escrito hasta la casilla siguiente.
+const BOX_ALL = /[☐□❑▢◻]/g;
+function boxesOf(tc) {
+  const out = [];
+  let cur = null;
+  for (const n of findAll(tc, 'w:t')) {
+    const node = n.children?.[0];
+    if (node?.text === undefined) continue;
+    let from = 0;
+    for (const m of node.text.matchAll(BOX_ALL)) {
+      if (cur) cur.label += node.text.slice(from, m.index);
+      cur = { node, index: m.index, label: '', parts: [] };
+      out.push(cur);
+      from = m.index + 1;
+    }
+    if (cur) { cur.label += node.text.slice(from); if (!cur.parts.includes(node)) cur.parts.push(node); }
+  }
+  for (const b of out) b.key = norm(unescText(b.label));
+  return out;
+}
+const tick = (b) => { b.node.text = `${b.node.text.slice(0, b.index)}☒${b.node.text.slice(b.index + 1)}`; };
+// «Otro: ______»: el texto va en la línea de la casilla.
+function writeOnLine(b, value) {
+  if (!value) return;
+  const node = b.parts.find((n) => /_{3,}/.test(n.text));
+  if (node) node.text = node.text.replace(/_{3,}/, escText(value));
+  else if (b.parts.length) { const last = b.parts.at(-1); last.text = `${last.text.replace(/\s+$/, '')} ${escText(value)}`; }
+}
+// Párrafo nuevo con el mismo estilo del texto que ya trae la celda (el de sus opciones, no el del símbolo de la casilla).
+function likePara(tc, text, { indent = false } = {}) {
+  const ps = kids(tc, 'w:p');
+  const src = ps.findLast((p) => textOf(p).trim() !== '') ?? ps[0];
+  const run = kids(src, 'w:r').findLast((r) => textOf(r).replace(BOX_ALL, '').trim() !== '') ?? kid(src, 'w:r');
+  const rPr = kid(run, 'w:rPr');
+  let pPr = kid(src, 'w:pPr');
+  pPr = pPr ? clone(pPr) : el('w:pPr');
+  if (indent) {
+    pPr.selfClosing = false;
+    pPr.children = pPr.children.filter((c) => !['w:ind', 'w:spacing', 'w:jc'].includes(c.name));
+    // w:spacing y w:ind van antes de la alineación y de las propiedades de letra.
+    const at = pPr.children.findIndex((c) => ['w:jc', 'w:textDirection', 'w:textAlignment', 'w:outlineLvl', 'w:rPr', 'w:sectPr', 'w:pPrChange'].includes(c.name));
+    pPr.children.splice(at < 0 ? pPr.children.length : at, 0, el('w:spacing', ' w:before="40" w:after="40"'), el('w:ind', ' w:left="108"'));
+  }
+  const p = el('w:p', '', [...(pPr.children.length ? [pPr] : []), ...textRuns(text, rPr ? clone(rPr) : null)]);
+  p.selfClosing = false;
+  return p;
+}
+const appendPara = (tc, text) => { tc.children.push(likePara(tc, text)); };
+
+// g: { cells: [{ labels, value }], sections: [{ all, on, other, extra, extra_label }], rows: [{ anchor, on, labels, extra }], other_rows: [{ label, measures }],
+//      checks: [{ text, answer }], steps: [{ text, risk, control }], signs: [{ labels, name, time, signature }], notes: [{ after, text }] }
+// Marca cada casilla por su texto, sin depender de la posición: sirve aunque al formato se le agreguen o quiten filas.
+function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
+  const set = (list) => new Set((list ?? []).map(norm));
+  const sections = (g.sections ?? []).map((s) => ({ ...s, allSet: set(s.all), onSet: set(s.on) }));
+  const anchors = (g.rows ?? []).map((r) => ({ ...r, key: norm(r.anchor), labelSet: set(r.labels) }));
+  const wanted = (g.cells ?? []).filter((c) => c.value).map((c) => ({ value: c.value, side: Boolean(c.side), keys: c.labels.map(norm) }));
+  const signs = (g.signs ?? []).filter((x) => x.name || x.signature).map((x) => ({ ...x, keys: x.labels.map(norm) }));
+  const parentOf = (node) => { const visit = (p) => { for (const c of p.children ?? []) { if (c === node) return p; const f = c.name ? visit(c) : null; if (f) return f; } return null; }; return visit(root); };
+
+  for (const table of tables) {
+    const rows = table.rows.map((r) => ({ row: r, cells: r.cells.map((c) => ({ cell: c, boxes: boxesOf(c.node) })) }));
+    const all = rows.flatMap((r) => r.cells.flatMap((c) => c.boxes));
+    // Sección dueña de la tabla: la que reconoce más casillas (decide de quién es un «Otro» repetido en varias secciones).
+    const score = (s) => all.filter((b) => b.key !== 'otro' && s.allSet.has(b.key)).length;
+    const anchoredTable = rows.some((r) => r.cells[0]?.boxes[0] && anchors.some((a) => r.cells[0].boxes[0].key.startsWith(a.key)));
+    const used = new Set();
+
+    for (const r of rows) {
+      const first = r.cells[0]?.boxes[0];
+      const anchor = first && r.cells.length > 1 ? anchors.find((a) => first.key.startsWith(a.key)) : null;
+      // Fila de riesgo: la casilla del riesgo y, en la celda de al lado, las medidas que se aplicarán.
+      if (anchor) {
+        if (!anchor.on) continue;
+        tick(first);
+        const rest = r.cells.slice(1).flatMap((c) => c.boxes);
+        for (const b of rest) if (anchor.labelSet.has(b.key)) tick(b);
+        const have = new Set(rest.map((b) => b.key));
+        const extra = [...(anchor.extra ?? []), ...(anchor.labels ?? []).filter((m) => !have.has(norm(m)))];
+        if (extra.length) appendPara(r.cells.at(-1).cell.node, `☒ ${[...new Set(extra)].join('   ☒ ')}`);
+        continue;
+      }
+      if (anchoredTable && first?.key === 'otro' && r.cells.length > 1) {
+        if (!g.other_rows?.length) continue;
+        tick(first);
+        writeOnLine(first, g.other_rows.map((x) => x.label).join(' / '));
+        const target = r.cells.at(-1).cell.node;
+        g.other_rows.forEach((x, i) => {
+          const line = `${g.other_rows.length > 1 ? `${x.label}: ` : ''}☒ ${x.measures.join('   ☒ ')}`;
+          if (i === 0 && textOf(target).trim() === '') setCellText(target, line); else appendPara(target, line);
+        });
+        continue;
+      }
+      for (const c of r.cells) {
+        for (const b of c.boxes) {
+          const owners = sections.filter((s) => s.allSet.has(b.key));
+          if (!owners.length) continue;
+          const s = owners.length > 1 ? owners.reduce((best, x) => (score(x) > score(best) ? x : best)) : owners[0];
+          used.add(s);
+          if (!s.onSet.has(b.key)) continue;
+          tick(b);
+          if (b.key === 'otro') writeOnLine(b, s.other);
+        }
+      }
+    }
+    // Lo marcado que el formato no trae como casilla se escribe bajo la tabla de su sección.
+    for (const s of used) {
+      if (!s.extra?.length || s.done || score(s) < 2) continue;
+      const parent = parentOf(table.node);
+      if (!parent) continue;
+      s.done = true;
+      const sample = all[0] && rows.flatMap((r) => r.cells).find((c) => c.boxes.includes(all[0]))?.cell.node;
+      const line = `${s.extra_label ?? 'Además'}: ${s.extra.join(', ')}`;
+      const p = sample ? likePara(sample, line, { indent: true }) : el('w:p', '', textRuns(line, null));
+      p.selfClosing = false;
+      parent.children.splice(parent.children.indexOf(table.node) + 1, 0, p);
+    }
+
+    // Datos escritos en su recuadro (etiqueta arriba, dato abajo) y firmas «Nombre: … Firma: …».
+    for (const r of rows) {
+      for (const c of r.cells) {
+        if (c.boxes.length || written.has(c.cell.node)) continue;
+        // «FECHA ___ / ___ / _____»: la etiqueta se compara sin su línea para escribir.
+        const key = norm(c.cell.text).replace(/[\s/\-]+$/, '');
+        if (!key) continue;
+        const next = r.cells[r.cells.indexOf(c) + 1]?.cell;
+        const w = wanted.find((x) => !x.done && x.keys.includes(key) && (!x.side || next));
+        if (w) {
+          w.done = true;
+          // El dato va en el mismo recuadro de la etiqueta o, si el formato lo pide al lado, en la celda vecina.
+          if (!w.side) fillInCell(c.cell.node, w.value, valueRPr);
+          else if (textOf(next.node).trim() === '') setCellText(next.node, w.value);
+          else appendPara(next.node, w.value);
+          continue;
+        }
+        const sg = signs.find((x) => !x.done && /nombre|firma/.test(key) && x.keys.some((k) => key.startsWith(k)));
+        if (sg) { sg.done = true; signCell(c.cell.node, sg, putImage); continue; }
+        // Etiqueta en una celda y la firma en la de al lado.
+        const side = signs.find((x) => !x.done && x.keys.includes(key));
+        if (side && next && /nombre|firma/.test(norm(next.text))) { side.done = true; signCell(next.node, side, putImage); }
+      }
+    }
+
+    // Verificación con columnas SÍ / NO / N/A: cada pregunta se ubica por su texto.
+    const head = rows.findIndex((r) => r.cells.some((c) => norm(c.cell.text) === 'si') && r.cells.some((c) => norm(c.cell.text) === 'no'));
+    if (head >= 0 && g.checks?.length) {
+      const col = (re) => rows[head].cells.find((c) => re.test(norm(c.cell.text)))?.cell.gridStart ?? null;
+      const grid = { si: col(/^si$/), no: col(/^no$/), na: col(/^(n ?\/ ?a|na|no aplica)$/) };
+      for (const r of rows.slice(head + 1)) {
+        const q = norm(r.cells[0]?.cell.text).replace(/^\d+\s+/, '');
+        const check = q && g.checks.find((k) => norm(k.text) === q);
+        if (!check || grid[check.answer] === null || grid[check.answer] === undefined) continue;
+        const target = cellAt(table.rows, rows.indexOf(r), grid[check.answer]);
+        if (target && !markBox(target.node)) setCellText(target.node, 'X', { center: true });
+      }
+    }
+
+    // Pasos de la tarea: usa las filas numeradas del formato y agrega filas iguales si faltan.
+    const sh = rows.findIndex((r) => r.cells.some((c) => /^paso\b/.test(norm(c.cell.text))) && r.cells.some((c) => /^control\b/.test(norm(c.cell.text))));
+    if (sh >= 0 && g.steps?.length) {
+      const hc = rows[sh].cells.map((c) => norm(c.cell.text));
+      const at = { num: hc.findIndex((h) => /^(n°|n º|no|nro|n|#)$/.test(h)), text: hc.findIndex((h) => /^paso\b/.test(h)), risk: hc.findIndex((h) => /^(riesgo|peligro)/.test(h)), control: hc.findIndex((h) => /^control\b/.test(h)) };
+      const free = table.rows.slice(sh + 1).filter((r) => r.cells.length === hc.length && r.cells[at.text]?.text === '');
+      if (free.length) {
+        const template = clone(free.at(-1).node);
+        let last = free.at(-1).node;
+        g.steps.forEach((st, i) => {
+          let node = free[i]?.node;
+          if (!node) {
+            node = blankRow(template);
+            table.node.children.splice(table.node.children.indexOf(last) + 1, 0, node);
+            last = node;
+          }
+          const tcs = kids(node, 'w:tc');
+          if (at.num >= 0 && !free[i]) setCellText(tcs[at.num], String(i + 1), { center: true });
+          setCellText(tcs[at.text], st.text);
+          if (at.risk >= 0) setCellText(tcs[at.risk], st.risk);
+          setCellText(tcs[at.control], st.control);
+        });
+      }
+    }
+  }
+}
+
+// «Nombre: ____  Hora: __:__  Firma: ____» en un mismo recuadro: escribe el nombre y la hora, y pone la firma junto a su etiqueta.
+function signCell(tc, { name, time, signature }, putImage) {
+  for (const p of kids(tc, 'w:p')) {
+    for (const n of findAll(p, 'w:t')) {
+      const node = n.children?.[0];
+      if (node?.text === undefined || !/nombre\s*:|firma\s*:/i.test(node.text)) continue;
+      let t = node.text;
+      if (name) t = t.replace(/(nombre\s*:)[\s_]*(?=hora\s*:|firma\s*:|$)/i, (_, l) => `${l} ${escText(name)}    `);
+      if (time) t = t.replace(/(hora\s*:)[\s_:]*(?=firma\s*:|$)/i, (_, l) => `${l} ${time}    `);
+      const png = dataUrlPng(signature);
+      if (png && /firma\s*:/i.test(t)) { t = t.replace(/(firma\s*:)[\s_]*$/i, '$1 '); node.text = t; putImage(tc, png, 3.5, 1, p); return; }
+      node.text = t;
+      return;
+    }
+  }
+}
+
 // data: { fields: {clave: texto | dataURL de firma}, marks: [claves], attendees: [{ name, rut, cargo, empresa, firma }], answers: [{ num, answer: 'si'|'no'|'na' }] }
 export function fillDocx(buf, mapping, data) {
   const { files, root } = loadDocx(buf);
@@ -420,7 +635,7 @@ export function fillDocx(buf, mapping, data) {
   let relsXml = files.get('word/_rels/document.xml.rels')?.toString('utf8') ?? '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
   let picId = 9000;
 
-  const putImage = (tc, png, maxCmW = 4, maxCmH = 1.4) => {
+  const putImage = (tc, png, maxCmW = 4, maxCmH = 1.4, para = null) => {
     if (!tc || !png) return;
     const { w, h } = pngSize(png);
     const emuPerCm = 360000;
@@ -432,14 +647,16 @@ export function fillDocx(buf, mapping, data) {
     const name = `media/prevenzo_firma_${picId}.png`;
     media.push({ name: `word/${name}`, data: png });
     relsXml = relsXml.replace('</Relationships>', `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${name}"/></Relationships>`);
-    firstParagraph(tc).children.push(drawingRun(rid, picId, Math.round(w * scale), Math.round(h * scale)));
+    (para ?? firstParagraph(tc)).children.push(drawingRun(rid, picId, Math.round(w * scale), Math.round(h * scale)));
   };
 
   const valueRPr = valuePropsOf((mapping.fields ?? []).filter((f) => f.in_cell).map((f) => cell(f.at)).filter(Boolean));
+  const written = new Set();
   for (const f of mapping.fields ?? []) {
     const value = data.fields?.[f.key];
     if (value === undefined || value === null || value === '') continue;
     const tc = cell(f.at);
+    written.add(tc);
     if (f.image || String(value).startsWith('data:image/png')) putImage(tc, dataUrlPng(value));
     else if (f.in_cell) fillInCell(tc, value, valueRPr);
     else setCellText(tc, value, { append: f.key.startsWith('comentarios') && cell(f.at) && textOf(tc).trim() !== '' });
@@ -458,9 +675,7 @@ export function fillDocx(buf, mapping, data) {
       let rowNode;
       if (i < att.rows.length) rowNode = table.rows[att.rows[i]].node;
       else {
-        rowNode = clone(template);
-        // Fila nueva: limpia el texto de las celdas copiadas.
-        for (const tc of kids(rowNode, 'w:tc')) for (const p of kids(tc, 'w:p')) p.children = p.children.filter((x) => x.name !== 'w:r');
+        rowNode = blankRow(template);
         parent.children.splice(parent.children.indexOf(insertAfter) + 1, 0, rowNode);
       }
       insertAfter = rowNode;
@@ -486,8 +701,7 @@ export function fillDocx(buf, mapping, data) {
       let rowNode;
       if (i < er.rows.length) rowNode = table.rows[er.rows[i]].node;
       else {
-        rowNode = clone(template);
-        for (const tc of kids(rowNode, 'w:tc')) for (const p of kids(tc, 'w:p')) p.children = p.children.filter((x) => x.name !== 'w:r');
+        rowNode = blankRow(template);
         parent.children.splice(parent.children.indexOf(insertAfter) + 1, 0, rowNode);
       }
       insertAfter = rowNode;
@@ -518,6 +732,9 @@ export function fillDocx(buf, mapping, data) {
       if (target && !markBox(target.node)) setCellText(target.node, 'X', { center: true });
     }
   }
+
+  // AST guiada: casillas, datos del trabajo, verificación, pasos y firmas, ubicados por su texto.
+  if (data.guide) fillGuide(root, tables, data.guide, { putImage, valueRPr, written });
 
   files.set(DOC, Buffer.from(serializeXml(root), 'utf8'));
   files.set('word/_rels/document.xml.rels', Buffer.from(relsXml, 'utf8'));

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { startServer } from './helpers.js';
 import { demoSignature } from '../server/lib/demo-signature.js';
-import { GUIDES, buildGuidedAst, parseGuideAi, suggestFor } from '../server/lib/ast-guide.js';
+import { GUIDES, buildGuidedAst, guideDocData, guideSample, parseGuideAi, suggestFor } from '../server/lib/ast-guide.js';
+import { zip } from '../server/lib/zip.js';
+import { analyzeDocx, fillDocx, loadDocx, tablesOf } from '../server/lib/docx.js';
 
 const guide = GUIDES.alumbrado;
 const allYes = Object.fromEntries(guide.checks.map((c) => [c.id, 'si']));
@@ -96,4 +98,113 @@ test('con la guía activa, la AST guiada se emite, queda vigente y guarda lo mar
   assert.equal(stop.json.status, 'pendiente_autorizacion');
   const bad = await post(answers({ address: '' }));
   assert.equal(bad.status, 400);
+});
+
+// Word mínimo con casillas ☐: cada celda es una lista de párrafos y cada párrafo, una lista de trozos de texto.
+function boxDocx(tables) {
+  const para = (runs) => `<w:p>${[].concat(runs).map((t) => `<w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t xml:space="preserve">${t}</w:t></w:r>`).join('')}</w:p>`;
+  const cell = (c) => `<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>${(Array.isArray(c) ? c : [[c]]).map(para).join('')}</w:tc>`;
+  const body = tables.map((rows) => `<w:tbl><w:tblGrid>${'<w:gridCol w:w="2400"/>'.repeat(5)}</w:tblGrid>${rows.map((r) => `<w:tr>${r.map(cell).join('')}</w:tr>`).join('')}</w:tbl><w:p/>`).join('');
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  return zip([
+    { name: '[Content_Types].xml', data: '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>' },
+    { name: '_rels/.rels', data: '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
+    { name: 'word/_rels/document.xml.rels', data: '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>' },
+    { name: 'word/document.xml', data: `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>` },
+  ]);
+}
+const box = (...labels) => [labels.flatMap((l) => ['☐ ', `${l}   `])];
+
+test('el Word de la AST se llena marcando cada casilla por su texto', () => {
+  const word = boxDocx([
+    [[[['FECHA'], ['___ / ___ / _____']], [['HORA INICIO'], ['___ : ___']], 'N° OT / FOLIO MANDANTE'], ['COMUNA / DIRECCIÓN EXACTA DEL TRABAJO', 'SUPERVISOR A CARGO', [['TURNO'], ...box('Día', 'Noche')]]],
+    [[box('Mantención / recambio de luminaria'), box('Montaje o retiro de poste'), box('Otro: ____________')]],
+    [[box('Trabajo nocturno'), box('Red de media tensión (MT) cerca'), box('Viento fuerte')]],
+    [['RIESGO (cód. matriz MR-001)', 'MEDIDAS DE CONTROL QUE SE APLICARÁN'],
+      [[['☐ ', 'Contacto eléctrico (baja o media tensión)', '  F1']], box('5 reglas de oro', 'Detector de tensión probado', 'Vigía dedicado')],
+      [[['☐ ', 'Proyección de partículas', '  H2']], box('Lentes de seguridad', 'Careta facial (esmeril, corte)')],
+      [box('Otro: ________'), '']],
+    [[box('Lentes de seguridad'), box('Careta facial antiarco'), box('Guantes dieléctricos (1000 V)')]],
+    [['PREGUNTA', 'SÍ', 'NO', 'N/A'], [`1. ${guide.checks[0].text}`, '☐', '☐', '☐'], [`2. ${guide.checks[1].text}`, '☐', '☐', '☐']],
+    [['N°', 'PASO (¿QUÉ VOY A HACER?)', 'RIESGO PRINCIPAL (¿QUÉ PUEDE PASAR?)', 'CONTROL (¿CÓMO LO EVITO?)'], ['Ej.', 'Subir en canastillo', 'Acercarse a la red', 'Vigía dedicado'], ['1', '', '', ''], ['2', '', '', '']],
+    [['¿Se aplicó hoy?', box('No fue necesario', 'Sí → complete abajo')], ['Motivo de la detención', box('Clima adverso', 'Otro: ______')], ['Qué se corrigió', ''], ['Reanudación autorizada por', 'Nombre: ____________    Hora: ___ : ___    Firma: __________']],
+    [['N°', 'NOMBRE COMPLETO', 'RUT', 'CARGO', 'FIRMA'], ['1', '', '', '', ''], [[['SUPERVISOR QUE REVISA Y APRUEBA EL AST'], ['Nombre:                         Firma:']]]],
+  ]);
+  const a = analyzeDocx(word);
+  const mapping = { fields: a.fields, marks: a.marks, attendees: a.attendees, checklist: a.checklist, rules: {} };
+  const fill = (over, who = {}) => {
+    const built = buildGuidedAst(guide, answers(over), { emitter: 'Carla Soto' });
+    const data = { fields: { fecha: '26-11-2026' }, attendees: [{ name: 'Juan Pérez', rut: '11.111.111-1', cargo: 'Maestro eléctrico', firma: demoSignature(1) }, { name: 'Luis Tapia', rut: '22.222.222-2', cargo: 'Ayudante', firma: null }],
+      guide: guideDocData(guide, { ...built.ast, guide: built.guide }, { emitter: 'Carla Soto', signature: demoSignature(2), date: '26-11-2026', start: '21:15', end: null, authorizer: null, ...who }) };
+    const out = fillDocx(word, mapping, data);
+    return { out, t: tablesOf(loadDocx(out).root).map((tb) => tb.rows.map((r) => r.cells.map((c) => c.text.replace(/\s+/g, ' ')))) };
+  };
+
+  const sug = suggestFor(guide, { types: ['mantencion'], conditions: ['nocturno', 'mt'] });
+  const { out, t } = fill({
+    types: ['mantencion', 'otro'], other: 'Reposición de tapa de registro', notes: 'Poste con base oxidada',
+    risks: [{ id: 'electrico', measures: ['5 reglas de oro', 'Vigía dedicado'], extra: ['Tablero con candado propio'] }, ...sug.risks.filter((id) => id !== 'electrico').map((id) => ({ id, measures: guide.risks.find((r) => r.id === id).measures })),
+      { custom: true, label: 'Caídas al mismo nivel', code: 'A1', measures: ['Orden y aseo'] }],
+    epp: ['Lentes de seguridad', 'Guantes dieléctricos (1000 V)', 'Linterna frontal'], checks: { ...allYes, c2: 'na' },
+  });
+  // Datos del trabajo, cada uno en el recuadro de su etiqueta (la fecha no se repite).
+  assert.deepEqual(t[0][0], ['FECHA 26-11-2026', 'HORA INICIO 21:15', 'N° OT / FOLIO MANDANTE OT-1234']);
+  assert.match(t[0][1][0], /TRABAJO Av\. Carrascal 4567/);
+  assert.match(t[0][1][1], /Carla Soto/);
+  assert.match(t[0][1][2], /☐ Día ☒ Noche/);
+  // Tipo de trabajo y «Otro» con su texto; condiciones del lugar.
+  assert.deepEqual(t[1][0].map((x) => x.trim()), ['☒ Mantención / recambio de luminaria', '☐ Montaje o retiro de poste', '☒ Otro: Reposición de tapa de registro']);
+  assert.deepEqual(t[2][0].map((x) => x[0]), ['☒', '☒', '☐']);
+  // Riesgos: solo las medidas elegidas; la medida propia se agrega; el riesgo de la matriz va en «Otro».
+  assert.match(t[3][1][0], /^☒ Contacto eléctrico/);
+  assert.match(t[3][1][1], /☒ 5 reglas de oro ☐ Detector de tensión probado ☒ Vigía dedicado.*☒ Tablero con candado propio/);
+  assert.deepEqual(t[3][2].map((x) => x.trim()), ['☐ Proyección de partículas H2', '☐ Lentes de seguridad ☐ Careta facial (esmeril, corte)']);
+  assert.deepEqual(t[3][3].map((x) => x.trim()), ['☒ Otro: Caídas al mismo nivel (A1)', '☒ Orden y aseo']);
+  // EPP: el mismo texto que una medida se marca solo en su tabla.
+  assert.deepEqual(t[4][0].map((x) => x[0]), ['☒', '☐', '☒']);
+  // Verificación, pasos (con filas nuevas) y cuadrilla con firma.
+  assert.deepEqual(t[5].slice(1).map((r) => r.slice(1).join('')), ['☒☐☐', '☐☐☒']);
+  assert.equal(t[6].length, 2 + sug.steps.length);
+  assert.deepEqual(t[6][2].slice(0, 2), ['1', sug.steps[0].text]);
+  assert.equal(t[6].at(-1)[0], String(sug.steps.length));
+  assert.match(t[7][0][1], /☒ No fue necesario ☐ Sí/);
+  assert.deepEqual(t[8][2].slice(0, 4), ['2', 'Luis Tapia', '22.222.222-2', 'Ayudante']);
+  assert.match(t[8][3][0], /Nombre: Carla Soto\s+Firma:/);
+  const xml = loadDocx(out).files.get('word/document.xml').toString('utf8');
+  assert.equal((xml.match(/<w:drawing>/g) ?? []).length, 2);
+  assert.match(xml, /Observaciones: Poste con base oxidada/);
+  assert.match(xml, /Otro EPP: Linterna frontal/);
+
+  // Trabajo detenido: motivo, lo corregido y quien autoriza la reanudación.
+  const s = fill({ checks: { ...allYes, c1: 'no' }, stop: { motives: ['Clima adverso', 'Otro'], note: 'Detector sin batería' } },
+    { authorizer: { name: 'Andrés Flores', signature: demoSignature(3), time: '21:50', note: 'Se cambió la batería', prevention: true } }).t;
+  assert.match(s[7][0][1], /☐ No fue necesario ☒ Sí/);
+  assert.match(s[7][1][1], /☒ Clima adverso ☒ Otro: Detector sin batería/);
+  assert.equal(s[7][2][1], 'Se cambió la batería');
+  assert.match(s[7][3][1], /Nombre: Andrés Flores\s+Hora: 21:50\s+Firma:/);
+
+  // La AST de ejemplo de la vista previa se arma sin errores.
+  assert.ok(guideDocData(guide, guideSample(guide), { emitter: 'x', authorizer: null }).rows.some((r) => r.on));
+});
+
+test('el formato Word de la AST se descarga lleno y su vista previa muestra una AST de ejemplo', async () => {
+  const word = boxDocx([
+    [[[['FECHA'], ['___ / ___ / _____']], 'N° OT / FOLIO MANDANTE']],
+    [[box('Mantención / recambio de luminaria'), box('Montaje o retiro de poste')]],
+    [['N°', 'NOMBRE COMPLETO', 'RUT', 'CARGO', 'FIRMA'], ['1', '', '', '', '']],
+  ]);
+  const up = await admin.post('/api/forms', { data_url: `data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${word.toString('base64')}`, filename: 'F020.docx', kind: 'ast' });
+  assert.equal(up.status, 201, up.text);
+  const id = app.db.prepare("SELECT c.id FROM charlas c JOIN ast_records a ON a.charla_id = c.id WHERE a.guide_json IS NOT NULL AND a.status = 'vigente' LIMIT 1").get().id;
+  const html = await sup.get(`/api/forms/${up.json.id}/fill?charla=${id}`);
+  assert.equal(html.status, 200, html.text);
+  const plain = (r) => r.text.replace(/<[^>]+>/g, '');
+  assert.match(plain(html), /☒ Mantención \/ recambio de luminaria/);
+  assert.match(plain(html), /OT-1234/);
+  assert.doesNotMatch(plain(html), /☒ Montaje/);
+  const docx = await sup.get(`/api/forms/${up.json.id}/fill?charla=${id}&format=docx`);
+  assert.equal(docx.status, 200);
+  const sample = await admin.get(`/api/forms/${up.json.id}/sample`);
+  assert.equal(sample.status, 200, sample.text);
+  assert.match(plain(sample), /☒ Mantención \/ recambio de luminaria/);
 });

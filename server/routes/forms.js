@@ -10,7 +10,8 @@ import { docxToHtml } from '../lib/docx-html.js';
 import { formatRut } from '../lib/rut.js';
 import { scopeClause } from '../lib/queries.js';
 import { can } from '../lib/rules.js';
-import { loadAstRecord } from '../lib/ast.js';
+import { astTemplate, loadAstRecord } from '../lib/ast.js';
+import { GUIDES, guideDocData, guideOf, guideSample } from '../lib/ast-guide.js';
 import { permitTypesFor } from '../lib/form-custom.js';
 import { aiEnabled, askClaude } from '../lib/sgi-ai.js';
 
@@ -35,7 +36,7 @@ const fileOf = (ctx, form) => readStored(ctx.dataDir, ctx.db.prepare('SELECT * F
 function cleanMapping(mapping, outline) {
   const okRef = (at) => at && Number.isInteger(at.t) && Number.isInteger(at.r) && Number.isInteger(at.c) && outline[at.t]?.[at.r]?.[at.c];
   const fields = (mapping.fields ?? []).filter((f) => typeof f.key === 'string' && /^[a-z_0-9]{2,40}$/.test(f.key) && okRef(f.at))
-    .map((f) => ({ key: f.key, label: String(f.label ?? '').slice(0, 80), at: { t: f.at.t, r: f.at.r, c: f.at.c }, image: f.key.startsWith('firma') }));
+    .map((f) => ({ key: f.key, label: String(f.label ?? '').slice(0, 80), at: { t: f.at.t, r: f.at.r, c: f.at.c }, image: f.key.startsWith('firma'), ...(f.in_cell ? { in_cell: true } : {}) }));
   const marks = (mapping.marks ?? []).filter((m) => typeof m.key === 'string' && m.key.length <= 60 && okRef(m.at))
     .map((m) => ({ key: m.key, label: String(m.label ?? m.key).slice(0, 60), at: { t: m.at.t, r: m.at.r, c: m.at.c } }));
   return { ...mapping, fields, marks, rules: mapping.rules ?? {} };
@@ -209,10 +210,20 @@ function charlaData(ctx, charlaId, form) {
     fields.comentarios = ast.steps.map((s, i) => `${i + 1}. ${s.text}: ${s.rows.map((r) => `${r.hazard} → ${r.risk} → ${r.control}${r.responsible ? ` (${r.responsible})` : ''}`).join(' | ')}`).join('\n');
     if (ast.authorized_by_name) fields.responsable = ast.authorized_by_name;
   }
+  // AST guiada: lo marcado en terreno se marca igual en el Word (casillas, medidas, verificación, pasos y firmas).
+  const guideDef = ast?.guide ? GUIDES[ast.guide.key] : null;
+  const hour = (iso) => (iso ? new Date(iso).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false }) : null);
+  const guide = guideDef ? guideDocData(guideDef, ast, {
+    emitter: c.conducted_by_name, signature: c.relator_signature, date: fields.fecha, start: hour(c.performed_at), end: hour(ast.closed_at),
+    authorizer: ast.authorized_by_name ? {
+      name: ast.authorized_by_name, signature: ast.auth_signature, time: hour(ast.authorized_at), note: ast.auth_note,
+      prevention: ['prevencionista', 'admin_org'].includes(ctx.db.prepare('SELECT role FROM users WHERE id = ?').get(ast.authorized_by)?.role),
+    } : null,
+  }) : null;
   return {
     name: `${form.code ?? 'Registro'} ${c.topic}`.slice(0, 80),
     data: {
-      fields, marks: form.mapping.rules?.[c.kind] ?? [],
+      fields, marks: form.mapping.rules?.[c.kind] ?? [], ...(guide ? { guide } : {}),
       attendees: people.map((p) => ({ name: p.full_name, rut: formatRut(p.rut), cargo: p.job_title ?? '', empresa: org.name, firma: p.signature_png })),
     },
   };
@@ -387,7 +398,10 @@ export default function register(router) {
   router.add('GET', '/api/forms/:id/sample', { ...M, perm: 'config.write' }, (ctx) => {
     const form = loadForm(ctx.db, ctx.user.org_id, ctx.params.id);
     const data = previewData(form.mapping);
-    data.answers = (form.mapping.checklist?.items ?? []).map((it) => ({ num: it.num, answer: 'si' }));
+    // Formato de AST con la guía activa: se muestra con una AST de ejemplo marcada, tal como saldrá desde terreno.
+    const guide = form.kind === 'ast' ? guideOf(astTemplate(ctx.db, ctx.user.org_id)) : null;
+    if (guide) data.guide = guideDocData(guide, guideSample(guide), { emitter: '«Supervisor»', signature: null, date: data.fields.fecha ? null : '«Fecha»', start: '08:30', end: null, authorizer: null });
+    else data.answers = (form.mapping.checklist?.items ?? []).map((it) => ({ num: it.num, answer: 'si' }));
     const filled = fillDocx(fileOf(ctx, form), form.mapping, data);
     return new Reply(200, docxToHtml(filled, { title: `Vista previa · ${form.name}` }), { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   });

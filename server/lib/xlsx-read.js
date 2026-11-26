@@ -1,7 +1,10 @@
 // Lectura mínima de planillas .xlsx (primera hoja): devuelve las filas como listas de textos.
 import { unzip } from './zip.js';
 
-const decode = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#10;/g, '\n').replace(/&amp;/g, '&');
+// Entidades XML, incluidas las numéricas (Excel puede guardar tildes y viñetas como &#237; o &#x2022;).
+const point = (n) => { try { return String.fromCodePoint(n); } catch { return ''; } };
+const decode = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => point(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => point(Number(d))).replace(/&amp;/g, '&');
 const colIndex = (ref) => {
   const letters = /^[A-Z]+/.exec(ref)[0];
   return [...letters].reduce((n, c) => n * 26 + (c.charCodeAt(0) - 64), 0) - 1;
