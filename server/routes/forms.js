@@ -262,7 +262,7 @@ function inspectionData(ctx, inspectionId, form) {
     name: `${form.code ?? 'Inspección'} ${fmtDate(i.performed_at)}`,
     data: {
       fields: {
-        evaluador: i.inspector_name, fecha: localDay(i.performed_at), empresa: org.name, lugar: i.client_name ? `${i.site_name} · ${i.client_name}` : i.site_name,
+        evaluador: i.inspector_name, fecha: localDay(i.performed_at), hora: new Date(i.performed_at).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false }), empresa: org.name, lugar: i.client_name ? `${i.site_name} · ${i.client_name}` : i.site_name,
         responsable: findings.find((f) => f.assignee)?.assignee ?? '', comentarios: comments.join('\n'),
       },
       // Cada pregunta de la plantilla se cruza con la del formato por su número (o por su orden).

@@ -101,3 +101,19 @@ test('vista previa de un checklist sin Word propio: diseño de Prevenzo con sus 
   assert.equal((await sup.get(`/api/reports/plantilla/${t.id}`)).status, 403);
   assert.equal((await admin.get('/api/reports/plantilla/no-existe')).status, 404);
 });
+
+test('formato con casillas ☐ y recuadros con la etiqueta dentro: marca ☒ y escribe el dato en el recuadro', async () => {
+  const { analyzeDocx, fillDocx } = await import('../server/lib/docx.js');
+  const { unzip } = await import('../server/lib/zip.js');
+  const d = docx([[['NOMBRE DEL CONDUCTOR', 'RUT']], [['FECHA', 'HORA']],
+    [['N°', 'Ítem a verificar', 'SÍ', 'NO', 'N/A'], [{ text: 'Documentación', span: 5 }], ['1', 'Licencia vigente', '☐', '☐', '☐'], ['2', 'Frenos operativos', '☐', '☐', '☐']]]);
+  const a = analyzeDocx(d);
+  assert.equal(a.kind, 'inspeccion');
+  assert.equal(a.checklist.items.length, 2);
+  assert.deepEqual(a.fields.map((f) => f.key).sort(), ['evaluador', 'fecha', 'hora', 'rut']);
+  const out = fillDocx(d, { fields: a.fields, marks: [], checklist: a.checklist }, { fields: { evaluador: 'Juan Pérez', fecha: '26-11-2026' }, answers: [{ num: 1, answer: 'si' }, { num: 2, answer: 'no' }] });
+  const xml = unzip(out).get('word/document.xml').toString('utf8');
+  assert.equal((xml.match(/☒/g) ?? []).length, 2);
+  assert.match(xml, /Juan Pérez/);
+  assert.match(xml, /26-11-2026/);
+});

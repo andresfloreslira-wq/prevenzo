@@ -59,7 +59,8 @@ export const FIELD_DEFS = {
   duracion: { label: 'Duración', synonyms: ['duracion', 'duracion (hrs)', 'horas'] },
   total_participantes: { label: 'Total de participantes', synonyms: ['total de participantes', 'total participantes', 'n° participantes', 'n° personas observadas'] },
   total_hhc: { label: 'Total horas hombre', synonyms: ['total hhc', 'hhc', 'total hh', 'horas hombre'] },
-  evaluador: { label: 'Evaluador / inspector', synonyms: ['nombre evaluador', 'evaluador', 'inspector', 'inspeccionado por', 'realizado por', 'observador', 'nombre de responsable de ejecutar la tarea'] },
+  evaluador: { label: 'Evaluador / inspector', synonyms: ['nombre evaluador', 'evaluador', 'inspector', 'inspeccionado por', 'realizado por', 'observador', 'nombre de responsable de ejecutar la tarea', 'nombre del conductor', 'nombre conductor', 'nombre del inspector', 'nombre inspector'] },
+  hora: { label: 'Hora', synonyms: ['hora', 'hora de inspeccion', 'hora inicio'] },
   empresa: { label: 'Empresa', synonyms: ['empresa inspeccionada', 'empresa', 'nombre de empresa', 'razon social', 'empresa contratista'] },
   responsable: { label: 'Responsable', synonyms: ['responsable de mejora', 'responsable', 'revisada y autorizada por'] },
   cargo: { label: 'Cargo', synonyms: ['cargo'] },
@@ -85,6 +86,11 @@ function labelKey(text) {
 }
 
 const isEmpty = (cell) => cell && cell.text === '' && cell.vmerge !== 'continue';
+// Casilla para marcar dibujada con un símbolo (☐): cuenta como celda vacía de respuesta.
+const BOX_RX = /[☐□❑▢◻]/;
+const isBlankAnswer = (cell) => cell && cell.vmerge !== 'continue' && (cell.text === '' || /^[☐□❑▢◻\s]+$/.test(cell.text));
+// Etiqueta con su espacio para escribir dentro de la misma celda (p. ej. «FECHA ___/___/____» o «RUT» en un recuadro).
+const PLACEHOLDER_RX = /^[_\s/:.\-]*$/;
 const cellAt = (rows, r, grid) => rows[r]?.cells.find((c) => grid >= c.gridStart && grid < c.gridStart + c.span) ?? null;
 const ref = (t, r, c) => ({ t, r, c });
 
@@ -175,7 +181,7 @@ function detectChecklist(table, t) {
       const row = table.rows[k];
       for (const g of groups) {
         const siCell = cellAt(table.rows, k, g.si);
-        if (!siCell || siCell.gridStart !== g.si || siCell.text !== '') continue;
+        if (!siCell || siCell.gridStart !== g.si || !isBlankAnswer(siCell)) continue;
         const before = row.cells.filter((c) => c.gridStart < g.si);
         const question = [...before].reverse().find((c) => c.text.length > 3 && !/^\d+$/.test(c.text) && (groups.indexOf(g) === 0 || c.gridStart > groups[groups.indexOf(g) - 1].no));
         if (!question) continue;
@@ -242,6 +248,12 @@ export function analyzeDocx(buf) {
           if (above && isEmpty(above)) at = ref(t, r - 1, table.rows[r - 1].cells.indexOf(above));
         }
         if (!at && key === 'comentarios') at = ref(t, r, c); // el texto se agrega bajo la etiqueta
+        // Recuadro con la etiqueta y el espacio para escribir en la misma celda: el dato va dentro, bajo la etiqueta.
+        let inCell = false;
+        if (!at && key !== 'firma') {
+          const lines = cell.text.split('\n').map((l) => l.trim()).filter(Boolean);
+          if (labelKey(lines[0]) === key && lines.slice(1).every((l) => PLACEHOLDER_RX.test(l)) && (cell.width >= 1400 || !cell.width)) { at = ref(t, r, c); inCell = true; }
+        }
         if (!at) return;
         used.add(`${at.t}:${at.r}:${at.c}`);
         // Las firmas se distinguen por la persona de su fila (evaluador, responsable o relator).
@@ -253,7 +265,7 @@ export function analyzeDocx(buf) {
         } else if (fields.some((f) => f.key === key)) {
           fieldKey = `${key}_${fields.filter((f) => f.key.startsWith(key)).length + 1}`;
         }
-        fields.push({ key: fieldKey, label: cell.text, at, image: Boolean(FIELD_DEFS[key].image) });
+        fields.push({ key: fieldKey, label: cell.text.split('\n')[0], at, image: Boolean(FIELD_DEFS[key].image), ...(inCell ? { in_cell: true } : {}) });
       });
     });
   });
@@ -303,6 +315,26 @@ function firstParagraph(tc) {
   if (!p) { p = el('w:p'); tc.children.push(p); }
   p.selfClosing = false;
   return p;
+}
+
+// Marca la casilla dibujada (☐ → ☒). Devuelve false si la celda no tiene casilla.
+function markBox(tc) {
+  for (const n of findAll(tc, 'w:t')) {
+    const c = n.children?.[0];
+    if (c?.text !== undefined && BOX_RX.test(c.text)) { c.text = c.text.replace(BOX_RX, '☒'); return true; }
+  }
+  return false;
+}
+
+// Dato dentro del recuadro de la etiqueta: reemplaza la línea de guiones bajos o, si no hay, se escribe bajo la etiqueta.
+function fillInCell(tc, value) {
+  // Los guiones bajos pueden venir en uno o varios trozos de texto («___/___/______»): el primero recibe el dato.
+  const blanks = findAll(tc, 'w:t').filter((n) => { const t = (n.children ?? []).map((c) => c.text ?? '').join(''); return t.includes('_') && PLACEHOLDER_RX.test(t); });
+  if (blanks.length) {
+    blanks.forEach((n, i) => { n.children = i === 0 ? [txt(escText(String(value)))] : [txt('')]; n.attrs = ' xml:space="preserve"'; n.selfClosing = false; });
+    return;
+  }
+  setCellText(tc, value, { append: true });
 }
 
 function setCellText(tc, text, { append = false, center = false } = {}) {
@@ -370,6 +402,7 @@ export function fillDocx(buf, mapping, data) {
     if (value === undefined || value === null || value === '') continue;
     const tc = cell(f.at);
     if (f.image || String(value).startsWith('data:image/png')) putImage(tc, dataUrlPng(value));
+    else if (f.in_cell) fillInCell(tc, value);
     else setCellText(tc, value, { append: f.key.startsWith('comentarios') && cell(f.at) && textOf(tc).trim() !== '' });
   }
   for (const m of mapping.marks ?? []) if ((data.marks ?? []).includes(m.key)) setCellText(cell(m.at), 'X', { center: true });
@@ -443,7 +476,7 @@ export function fillDocx(buf, mapping, data) {
       const grid = ans.answer === 'si' ? item.si : ans.answer === 'no' ? item.no : item.na;
       if (grid === null || grid === undefined) continue;
       const target = cellAt(table.rows, item.r, grid);
-      if (target) setCellText(target.node, 'X', { center: true });
+      if (target && !markBox(target.node)) setCellText(target.node, 'X', { center: true });
     }
   }
 
