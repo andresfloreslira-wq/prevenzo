@@ -1,4 +1,4 @@
-import { $, html, mount, LIGHT, LIGHT_CLASS, KIND, fmtDate, fmtShort, isValidRut, normalizeRut, todayISO } from '../util.js';
+import { $, html, mount, LIGHT, LIGHT_CLASS, KIND, fmtDate, fmtShort, isValidRut, normalizeRut, readFileAsDataUrl, todayISO } from '../util.js';
 import { deleteButton, deleteRecord } from '../delete.js';
 import { api } from '../api.js';
 import { can, state } from '../state.js';
@@ -13,7 +13,7 @@ const filters = { q: '', alerts: false };
 export async function render(el) {
   mount(el, html`
     ${pageHead('Personas', 'Documentos, exámenes y EPP con semáforo de vigencia',
-      can('people.write') ? html`<button class="btn" id="import" type="button">Importar CSV</button><button class="btn primary" id="new-worker" type="button">Agregar trabajador</button>` : '')}
+      can('people.write') ? html`<button class="btn" id="import" type="button">Importar Excel</button><button class="btn primary" id="new-worker" type="button">Agregar trabajador</button>` : '')}
     <div class="filters">
       <input id="q" type="search" placeholder="Buscar nombre o RUT" aria-label="Buscar" value="${filters.q}">
       <label class="chk"><input type="checkbox" id="alerts" ${filters.alerts ? 'checked' : ''}> Solo con vencimientos o faltantes</label>
@@ -51,7 +51,7 @@ async function load() {
       <td><b>${w.full_name}</b><div class="hint mono">${w.rut_fmt}${w.site_name ? ` · ${w.site_name}` : ''}</div></td><td>${w.job_title ?? '—'}</td>
       ${w.docs.map((d) => d.light === 'na' ? html`<td style="text-align:center" class="hint" title="No se pide a su cargo">—</td>` : html`<td style="text-align:center"><i class="dot ${LIGHT_CLASS[d.light]}" title="${LIGHT[d.light]}${d.expires_on ? ` (${fmtDate(d.expires_on)})` : ''}"></i><span class="sr">${LIGHT[d.light]}</span></td>`)}
     </tr>`)}
-    ${workers.length ? '' : html`<tr><td colspan="${types.length + 2}" class="empty">No hay trabajadores que mostrar.</td></tr>`}
+    ${workers.length ? '' : html`<tr><td colspan="${types.length + 2}" class="empty">No hay trabajadores que mostrar.${can('people.write') && !filters.q && !filters.alerts ? html`<br><small>Las cuentas de usuario no aparecen aquí: Personas es la nómina con RUT (firma charlas y AST, recibe EPP y documentos). Cárgala con <b>Importar Excel</b>.</small>` : ''}</td></tr>`}
   </tbody></table></div>`);
 }
 
@@ -168,12 +168,13 @@ function openNewWorker(onCreated, sizeKinds = {}) {
 
 function openImport(onDone) {
   const drawer = openDrawer(html`
-    ${closeButton}<h3>Importar desde CSV</h3>
-    <p class="hint">Guarda tu planilla de Excel como "CSV (delimitado por comas)" o "CSV UTF-8". La primera fila debe tener los encabezados.</p>
+    ${closeButton}<h3>Importar desde Excel</h3>
+    <p class="hint">Sube tu planilla de Excel (.xlsx) o un CSV. Debe tener una fila de títulos; el <b>RUT</b> es obligatorio porque identifica a cada persona.</p>
+    <p><a class="btn small" href="/api/workers/import/template">📥 Descargar planilla con tus usuarios</a><br><small class="hint">Trae nombre y cargo de las cuentas que aún no están en Personas: solo falta escribir el RUT y subirla.</small></p>
     <form class="form" id="i-form">
       <label for="i-kind">Qué vas a importar
-        <select id="i-kind"><option value="workers">Trabajadores (rut, nombre, cargo, obra)</option><option value="documents">Documentos (rut, tipo, vence, emite)</option></select></label>
-      <label for="i-file">Archivo CSV<input id="i-file" type="file" accept=".csv,text/csv" required></label>
+        <select id="i-kind"><option value="workers">Trabajadores (RUT, nombre, cargo, obra)</option><option value="documents">Documentos (RUT, tipo, vence, emite)</option></select></label>
+      <label for="i-file">Planilla<input id="i-file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label>
       <button class="btn primary" type="submit">Importar</button>
     </form>
     <div id="i-result"></div>`);
@@ -181,9 +182,10 @@ function openImport(onDone) {
     e.preventDefault();
     await busy($('button[type="submit"]', e.target), async () => {
       try {
-        const csv = await $('#i-file', drawer).files[0].text();
+        const file = $('#i-file', drawer).files[0];
+        const body = /\.xlsx$/i.test(file.name) ? { data_url: await readFileAsDataUrl(file) } : { csv: await file.text() };
         const path = $('#i-kind', drawer).value === 'workers' ? '/api/workers/import' : '/api/workers/documents/import';
-        const res = await api.post(path, { csv });
+        const res = await api.post(path, body);
         mount($('#i-result', drawer), html`<div class="panel" style="margin-top:16px">
           <p><b>${res.created}</b> registro(s) creado(s)${res.skipped ? `, ${res.skipped} ya existían` : ''}.</p>
           ${res.errors.length ? html`<p class="form-error">${res.errors.length} fila(s) con problemas:</p><ul class="timeline">${res.errors.slice(0, 20).map((x) => html`<li>Fila ${x.row}: ${x.message}</li>`)}</ul>` : ''}</div>`);

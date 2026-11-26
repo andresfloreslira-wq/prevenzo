@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { HttpError, Reply } from '../lib/http.js';
 import { tx } from '../db.js';
 import { csvToObjects } from '../lib/csv.js';
+import { readXlsx } from '../lib/xlsx-read.js';
+import { toXlsx, XLSX_MIME } from '../lib/xlsx.js';
 import { int, isoDate, isValidIsoDate, str, uuid, bool } from '../lib/validate.js';
 import { formatRut, isValidRut, normalizeRut } from '../lib/rut.js';
 import { DOCUMENT_TYPES, checkSignature, decodeDataUrl, storeUpload } from '../lib/uploads.js';
@@ -17,8 +19,10 @@ const MAX_IMPORT_ROWS = 2000;
 
 // Acepta AAAA-MM-DD, DD-MM-AAAA y DD/MM/AAAA (lo que escribe Excel en español).
 function flexDate(value) {
-  const s = String(value ?? '').trim();
+  let s = String(value ?? '').trim();
   if (!s) return null;
+  // Excel guarda las fechas como días desde 1900: 46000 ≈ año 2025.
+  if (/^\d{5}$/.test(s) && Number(s) > 20000 && Number(s) < 80000) s = new Date(Date.UTC(1899, 11, 30) + Number(s) * 86400000).toISOString().slice(0, 10);
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   const dmy = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(s);
   const out = iso ? s : dmy ? `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}` : null;
@@ -32,9 +36,23 @@ function loadWorker(ctx, id) {
   return worker;
 }
 
+// Planilla de Excel: la fila de títulos es la primera que trae «RUT»; cada fila queda como { título en minúsculas: valor }.
+const headKey = (v) => String(v ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+function xlsxToObjects(buf) {
+  let rows;
+  try { rows = readXlsx(buf); } catch (err) { throw new HttpError(400, err.message || 'No se pudo leer la planilla.'); }
+  const at = rows.slice(0, 15).findIndex((r) => r.some((c) => ['rut', 'r.u.t.', 'rut trabajador', 'run'].includes(headKey(c))));
+  if (at < 0) throw new HttpError(400, 'La planilla debe tener una fila de títulos con una columna «RUT».');
+  const keys = rows[at].map((c) => { const k = headKey(c); return ['r.u.t.', 'rut trabajador', 'run'].includes(k) ? 'rut' : k; });
+  return rows.slice(at + 1)
+    .map((r, i) => ({ ...Object.fromEntries(keys.map((k, c) => [k, String(r[c] ?? '').trim()]).filter(([k]) => k)), __line: at + i + 2 }))
+    .filter((r) => Object.entries(r).some(([k, v]) => k !== '__line' && k !== 'n°' && k !== 'n' && v));
+}
+
 function readImportRows(ctx) {
-  const csv = str(ctx.body.csv, 'El archivo CSV', { max: 2_000_000 });
-  const rows = csvToObjects(csv);
+  const rows = ctx.body.data_url
+    ? xlsxToObjects(decodeDataUrl(ctx.body.data_url, [XLSX_MIME], 'La planilla', 4 * 1024 * 1024).buf)
+    : csvToObjects(str(ctx.body.csv, 'El archivo CSV', { max: 2_000_000 }));
   if (rows.length === 0) throw new HttpError(400, 'El archivo no tiene filas.');
   if (rows.length > MAX_IMPORT_ROWS) throw new HttpError(400, `Máximo ${MAX_IMPORT_ROWS} filas por carga.`);
   return rows;
@@ -64,9 +82,9 @@ export default function register(router) {
     const result = { created: 0, skipped: 0, errors: [] };
     tx(ctx.db, () => {
       rows.forEach((r, i) => {
-        const line = i + 2;
+        const line = r.__line ?? i + 2;
         const rut = normalizeRut(r.rut);
-        const name = (r.nombre || r['nombre completo'] || '').trim();
+        const name = (r.nombre || r['nombre completo'] || `${r.nombres ?? ''} ${r.apellido ?? r.apellidos ?? ''}`).replace(/\s+/g, ' ').trim();
         if (!rut || !isValidRut(rut)) return result.errors.push({ row: line, message: `RUT inválido: "${r.rut ?? ''}"` });
         if (!name) return result.errors.push({ row: line, message: 'Falta el nombre.' });
         const siteId = r.obra ? sites.get(r.obra.toLowerCase()) : null;
@@ -84,13 +102,22 @@ export default function register(router) {
     return result;
   });
 
+  // Planilla para cargar a la gente: trae a los usuarios de la empresa que aún no están en Personas; solo falta escribir el RUT.
+  router.add('GET', '/api/workers/import/template', { perm: 'people.write' }, (ctx) => {
+    const have = new Set(ctx.db.prepare('SELECT full_name FROM workers WHERE org_id = ?').all(ctx.user.org_id).map((w) => headKey(w.full_name)));
+    const users = ctx.db.prepare(`SELECT u.full_name, j.name AS cargo FROM users u LEFT JOIN job_profiles j ON j.id = u.cargo_id
+      WHERE u.org_id = ? AND u.active = 1 ORDER BY u.full_name`).all(ctx.user.org_id).filter((u) => !have.has(headKey(u.full_name)));
+    const sheet = { name: 'Personas', header: ['RUT', 'Nombre', 'Cargo', 'Obra'], rows: users.map((u) => ['', u.full_name, u.cargo ?? '', '']) };
+    return new Reply(200, toXlsx([sheet]), { 'Content-Type': XLSX_MIME, 'Content-Disposition': 'attachment; filename="Personas para cargar.xlsx"', 'Cache-Control': 'no-store' });
+  });
+
   router.add('POST', '/api/workers/documents/import', { perm: 'people.write' }, (ctx) => {
     const rows = readImportRows(ctx);
     const types = new Map(ctx.db.prepare('SELECT id, name, expires FROM document_types WHERE org_id = ?').all(ctx.user.org_id).map((t) => [t.name.toLowerCase(), t]));
     const result = { created: 0, errors: [] };
     tx(ctx.db, () => {
       rows.forEach((r, i) => {
-        const line = i + 2;
+        const line = r.__line ?? i + 2;
         const rut = normalizeRut(r.rut);
         const worker = rut && ctx.db.prepare('SELECT id FROM workers WHERE org_id = ? AND rut = ?').get(ctx.user.org_id, rut);
         const type = types.get((r.tipo || '').toLowerCase());
