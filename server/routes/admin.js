@@ -11,6 +11,8 @@ import { getPolicies, getSettings, scopeClause } from '../lib/queries.js';
 import { userProfile } from '../lib/user-profile.js';
 import { itemUsage } from '../lib/bodega.js';
 import { ensureStandardCargos, resolveAccess, withinMandante } from '../lib/cargos.js';
+import { importUsers, parseUsersSheet, reviewUsers } from '../lib/user-import.js';
+import { XLSX_MIME } from '../lib/xlsx.js';
 
 const ROLES = ['admin_org', 'prevencionista', 'supervisor', 'gerencia', 'mandante'];
 const MAX_LOGO_BYTES = 500 * 1024;
@@ -129,6 +131,18 @@ export default function register(router) {
       throw err;
     }
     return new Reply(201, { id, temp_password: provided ? null : temp, welcome_email: sendWelcome(ctx.db, id) });
+  });
+
+  // Carga masiva desde Excel. «review» no crea nada: muestra qué pasaría con cada fila.
+  const sheetRows = (ctx) => parseUsersSheet(decodeDataUrl(ctx.body.data_url, [XLSX_MIME], 'La planilla').buf);
+  const publicReview = ({ list, ...rest }) => ({ ...rest, list: list.map(({ _cargo, _phone, ...row }) => row) });
+  router.add('POST', '/api/users/import/review', { perm: 'users.admin' }, (ctx) => publicReview(reviewUsers(ctx.db, ctx.user.org_id, sheetRows(ctx))));
+  router.add('POST', '/api/users/import', { perm: 'users.admin' }, (ctx) => {
+    const b = ctx.body;
+    const password = b.password ? passwordField(b.password, 'La contraseña inicial') : null;
+    const message = str(b.message, 'El mensaje de bienvenida', { max: 1200 });
+    const signature = str(b.signature, 'La firma', { max: 160 });
+    return new Reply(201, importUsers(ctx.db, ctx.user.org_id, sheetRows(ctx), { password, message, signature, sendEmail: b.send_email !== false }));
   });
 
   router.add('PATCH', '/api/users/:id', { perm: 'users.admin' }, (ctx) => {

@@ -141,7 +141,7 @@ const panels = {
       const nameOf = (u) => cargos.find((c) => c.id === u.cargo_id)?.name ?? ROLE[u.role] ?? u.role;
       mount(body, html`
         <div id="temp-pass"></div>
-        <div class="cg-bar" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px"><span class="hint">El <b>cargo</b> define qué funciones ve cada persona. Puedes editar o eliminar cualquier cargo, también los estándar.</span><button class="btn" type="button" data-cargos>🧩 Cargos y permisos</button></div>
+        <div class="cg-bar" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:10px"><span class="hint">El <b>cargo</b> define qué funciones ve cada persona. Puedes editar o eliminar cualquier cargo, también los estándar.</span><span class="actions"><button class="btn" type="button" data-users-import>📥 Cargar desde Excel</button><button class="btn" type="button" data-cargos>🧩 Cargos y permisos</button></span></div>
         <div class="tw"><table class="users-t"><thead><tr><th>Usuario</th><th>Cargo</th><th>Estado</th><th></th></tr></thead><tbody>
           ${users.map((u) => html`<tr class="${u.active ? '' : 'off'}"><td><b>${u.full_name}</b>${u.id === state.me.id ? html` <span class="pill mute">Tú</span>` : ''}<div class="hint">${u.email}</div></td>
             <td>${u.id === state.me.id ? html`<span class="pill info" title="No puedes cambiar tu propio cargo">${nameOf(u)}</span>`
@@ -188,6 +188,7 @@ const panels = {
       const reset = e.target.closest('[data-reset]');
       const sites = e.target.closest('[data-sites]');
       if (e.target.closest('[data-cargos]')) { (await import('../cargos-ui.js')).openCargos(() => draw()); return; }
+      if (e.target.closest('[data-users-import]')) { (await import('../users-import.js')).openUsersImport(() => draw()); return; }
       if (act) { await save(act, () => api.patch(`/api/users/${act.dataset.active}`, { active: act.dataset.value !== 'true' }), 'Usuario actualizado.'); draw(); }
       if (reset) {
         await save(reset, async () => {
