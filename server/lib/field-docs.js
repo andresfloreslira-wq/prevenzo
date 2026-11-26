@@ -59,6 +59,13 @@ ${attendees.map((a, i) => `<tr><td>${i + 1}</td><td>${esc(a.full_name)}</td><td>
 <div><b>Autorización</b>${ast.authorized_by_name ? `${esc(ast.authorized_by_name)} · ${esc(fmtDateTime(ast.authorized_at))}` : ast.routine && ast.status === 'vigente' ? 'No requiere (rutinario)' : 'Pendiente'}</div>
 ${ast.activities.length ? `<div><b>Actividades</b>${esc(ast.activities.map((a) => ACTIVITIES[a]?.name ?? a).join(', '))}</div>` : ''}${extras}</div>
 <h3>Descripción del trabajo</h3><p>${esc(ast.description)}</p>
+${ast.guide ? `<h3>Marcado en terreno${ast.guide.format_code ? ` · ${esc(ast.guide.format_code)}` : ''}</h3><div class="meta">
+<div><b>Tipo de trabajo</b>${esc(ast.guide.types.map((t) => t.label).join(' · '))}</div>${ast.guide.fields.map((f) => `<div><b>${esc(f.label)}</b>${esc(f.value)}</div>`).join('')}
+<div><b>Turno y clima</b>${ast.guide.shift === 'noche' ? 'Noche' : 'Día'}${ast.guide.weather.length ? ` · ${esc(ast.guide.weather.join(', '))}` : ''}</div>
+${ast.guide.conditions.length ? `<div><b>Condiciones del lugar</b>${esc(ast.guide.conditions.map((c) => c.label).join(' · '))}</div>` : ''}
+${ast.guide.stop ? `<div><b>Política «Detenerse»</b>${esc([...ast.guide.stop.motives, ast.guide.stop.note].filter(Boolean).join(' · '))}</div>` : ''}</div>
+<table><thead><tr><th>#</th><th>Verificación antes de iniciar</th><th>Respuesta</th></tr></thead><tbody>
+${ast.guide.checks.map((c, i) => `<tr><td>${i + 1}</td><td>${esc(c.text)}</td><td><span class="pill ${c.answer === 'no' ? 'critico' : c.answer === 'si' ? 'verde' : ''}">${c.answer === 'si' ? 'Sí' : c.answer === 'no' ? 'No' : 'No aplica'}</span></td></tr>`).join('')}</tbody></table>` : ''}
 ${ast.epp.length ? `<p><b>EPP requerido:</b> ${esc(ast.epp.join(', '))}</p>` : ''}
 <h3>Análisis de la tarea</h3><table class="ast"><thead><tr><th style="width:22%">Paso</th><th>Peligro</th><th>Riesgo</th><th>Medida de control</th><th style="width:14%">Responsable</th></tr></thead><tbody>${stepRows}</tbody></table>
 ${ast.ai_used ? '<p><small>Peligros y controles propuestos con ayuda del asistente y revisados por el emisor.</small></p>' : ''}

@@ -12,6 +12,7 @@ import { PERMIT_TYPES } from '../lib/permits.js';
 import { cleanPermitCustom, cleanPermitDocRules, cleanRegisterCustom, newPermitKey, permitDocRules, permitTypesFor, registerCustoms, saveCustom } from '../lib/form-custom.js';
 import { astTemplate, charlaTopics, cleanAstTemplate, cleanCharlaTopics, saveAstTemplate } from '../lib/ast.js';
 import { ACTIVITIES } from '../lib/ast-library.js';
+import { GUIDE_LIST } from '../lib/ast-guide.js';
 import { checklistFromDocx } from '../lib/checklist-import.js';
 import { DOCX_MIME, decodeDataUrl } from '../lib/uploads.js';
 
@@ -55,7 +56,7 @@ export default function register(router) {
     return {
       templates, cargos, permits, registers, field_types: CUSTOM_TYPES, doc_types: docTypes,
       permit_doc_rules: permits ? permitDocRules(ctx.db, ctx.user.org_id) : null,
-      ast_template: astTemplate(ctx.db, ctx.user.org_id),
+      ast_template: astTemplate(ctx.db, ctx.user.org_id), ast_guides: GUIDE_LIST,
       ast_activities: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, name: a.name })),
       charla_topics: charlaTopics(ctx.db, ctx.user.org_id),
     };

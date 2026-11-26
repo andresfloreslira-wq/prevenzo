@@ -47,6 +47,7 @@ const ADDED_COLUMNS = [
   ['organizations', 'is_platform', 'INTEGER NOT NULL DEFAULT 0'],
   ['findings', 'sgi_ref', 'TEXT'],
   ['users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0'],
+  ['ast_records', 'guide_json', 'TEXT'],
   ['charlas', 'program', 'TEXT'],
   ['charlas', 'material', 'TEXT'],
   ['organizations', 'price_uf', 'REAL'],

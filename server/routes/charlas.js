@@ -11,6 +11,7 @@ import { readGps } from '../lib/gps-block.js';
 import { hasModule } from '../lib/modules.js';
 import { loadStored } from '../lib/archive.js';
 import { aiEnabled, askClaude } from '../lib/sgi-ai.js';
+import { GUIDE_AI, buildGuidedAst, guideOf, parseGuideAi, suggestFor } from '../lib/ast-guide.js';
 import { TALKS } from '../lib/talk-library.js';
 import { listIper } from './iper.js';
 import { ACTIVITIES, iperEntries, libraryEntries, localAssist } from '../lib/ast-library.js';
@@ -87,8 +88,10 @@ export default function register(router) {
   // Plantilla de la empresa, actividades de la biblioteca y temas de charla.
   router.add('GET', '/api/ast/template', { perm: 'charlas.read' }, (ctx) => {
     const t = charlaTopics(ctx.db, ctx.user.org_id);
+    const template = astTemplate(ctx.db, ctx.user.org_id);
     return {
-      template: astTemplate(ctx.db, ctx.user.org_id),
+      template,
+      guide: guideOf(template),
       activities: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, name: a.name, steps: a.steps, epp: a.epp })),
       ai: aiEnabled(),
       topics: [...t.topics.map((x) => ({ ...x, source: 'empresa' })), ...(t.hide_builtin ? [] : TALKS.map((x) => ({ topic: x.topic, points: x.points, category: x.rubro, source: 'biblioteca' })))],
@@ -127,6 +130,38 @@ export default function register(router) {
     return { source: 'ia', ...parsed, epp: parsed.epp.length ? parsed.epp : local().epp };
   });
 
+  // AST guiada: revisa lo marcado y propone lo que falta (riesgos, medidas, pasos y alertas). Con IA si está activa;
+  // si no, con las reglas de la guía. Usa la matriz IPER de la obra como contexto.
+  router.add('POST', '/api/ast/guide/assist', { perm: 'charlas.write' }, async (ctx) => {
+    const guide = guideOf(astTemplate(ctx.db, ctx.user.org_id));
+    if (!guide) throw new HttpError(404, 'La empresa no usa la AST guiada.');
+    const b = ctx.body;
+    const types = list(b.types, 'Los tipos de trabajo', { max: 12 }).filter((id) => guide.types.some((t) => t.id === id));
+    if (!types.length) throw new HttpError(400, 'Marca al menos un tipo de trabajo.');
+    const conditions = list(b.conditions ?? [], 'Las condiciones', { max: 20 }).filter((id) => guide.conditions.some((c) => c.id === id));
+    const marked = list(b.risks ?? [], 'Los riesgos', { max: 30 }).filter((id) => guide.risks.some((r) => r.id === id));
+    const base = suggestFor(guide, { types, conditions });
+    const local = { source: 'reglas', risks: base.risks.filter((id) => !marked.includes(id)), extra_measures: {}, steps: base.steps.map((s) => ({ text: s.text, risk_id: s.risk, risk: guide.risks.find((r) => r.id === s.risk)?.label ?? s.risk, control: s.control })), alerts: base.alerts };
+    if (!aiEnabled()) return local;
+    const site = b.site_id ? requireSite(ctx, uuid(b.site_id, 'La obra')) : null;
+    const other = str(b.other, 'El otro trabajo', { max: 200, optional: true }) ?? '';
+    const notes = str(b.notes, 'Las observaciones', { max: 600, optional: true }) ?? '';
+    const address = str(b.address, 'La dirección', { max: 200, optional: true }) ?? '';
+    const iper = hasModule({ modules: ctx.user.org_modules }, 'iper') ? iperEntries(listIper(ctx), { siteId: site?.id, area: address, task: `${other} ${guide.types.filter((t) => types.includes(t.id)).map((t) => t.label).join(' ')}` }) : [];
+    const context = {
+      tipos_de_trabajo: guide.types.filter((t) => types.includes(t.id)).map((t) => (t.other ? other || t.label : t.label)),
+      condiciones_del_lugar: guide.conditions.filter((c) => conditions.includes(c.id)).map((c) => c.label),
+      turno: b.shift === 'noche' ? 'noche' : 'día', clima: list(b.weather ?? [], 'El clima', { max: 5 }).filter((w) => guide.weather.includes(w)),
+      observaciones_de_la_cuadrilla: notes, riesgos_ya_marcados: marked,
+      catalogo_de_riesgos: guide.risks.map((r) => ({ id: r.id, riesgo: r.label, medidas: r.measures })),
+      matriz_iper_de_la_obra: iper.slice(0, 12).map((e) => ({ peligro: e.hazard, riesgo: e.risk, controles: e.controls, nivel: e.level })),
+    };
+    const run = askClaude(GUIDE_AI(guide), [{ role: 'user', content: `Revisa esta AST antes de iniciar el trabajo:\n${JSON.stringify(context)}` }], 1800).catch(() => null);
+    const parsed = parseGuideAi(guide, await Promise.race([run, new Promise((r) => { setTimeout(() => r(null), 25000); })]));
+    if (!parsed) return { ...local, alerts: [...local.alerts, 'La IA no respondió a tiempo: se usaron las reglas de la guía.'] };
+    return { source: 'ia', risks: [...new Set([...local.risks, ...parsed.risks.filter((id) => !marked.includes(id))])], extra_measures: parsed.extra_measures, steps: parsed.steps.length >= 2 ? parsed.steps : local.steps, alerts: [...new Set([...local.alerts, ...parsed.alerts])].slice(0, 5) };
+  });
+
   router.add('GET', '/api/charlas/:id', { perm: 'charlas.read' }, (ctx) => {
     const charla = loadCharla(ctx, ctx.params.id);
     const attendees = ctx.db
@@ -152,7 +187,8 @@ export default function register(router) {
 
     const site = requireSite(ctx, uuid(b.site_id, 'La obra'));
     const kind = oneOf(b.kind, KINDS, 'El tipo de registro');
-    const topic = str(b.topic, kind === 'ast' ? 'El nombre del trabajo' : 'El tema', { max: 200 });
+    const topicIn = kind === 'ast' && b.ast?.guide && !b.topic ? 'AST' : b.topic; // en la AST guiada el nombre sale de lo marcado
+    let topic = str(topicIn, kind === 'ast' ? 'El nombre del trabajo' : 'El tema', { max: 200 });
     const notes = str(b.notes, 'Las observaciones', { max: 4000, optional: true });
     const program = b.program && PROGRAMS[b.program] ? b.program : null;
     const material = program && typeof b.material === 'string' && /^talk_[a-z0-9_]+$/.test(b.material) ? b.material : null;
@@ -163,7 +199,10 @@ export default function register(router) {
     const gps = readGps(b, ctx.now());
     // AST/ART: obligatoria completa antes de trabajar (descripción, pasos, peligros, riesgos, controles y responsables).
     const template = kind === 'ast' ? astTemplate(ctx.db, ctx.user.org_id) : null;
-    const ast = kind === 'ast' ? cleanAstBody(b.ast ?? {}, template) : null;
+    // AST guiada: lo marcado se valida contra la guía de la empresa y de ahí sale la AST completa (el estado no lo decide el teléfono).
+    const guided = kind === 'ast' && b.ast?.guide && guideOf(template) ? buildGuidedAst(guideOf(template), b.ast.guide, { emitter: ctx.user.full_name }) : null;
+    const ast = guided ? guided.ast : kind === 'ast' ? cleanAstBody(b.ast ?? {}, template) : null;
+    if (guided) topic = guided.topic;
     const attendees = list(b.attendees, 'Los asistentes', { max: MAX_ATTENDEES });
     if (attendees.length === 0) throw new HttpError(400, kind === 'ast' ? 'Agrega a las personas que harán el trabajo, con su firma.' : 'Agrega al menos un asistente con su firma.');
 
@@ -186,10 +225,11 @@ export default function register(router) {
         ctx.db.prepare('INSERT INTO charla_attendees (charla_id, worker_id, signature_png, signed_at) VALUES (?,?,?,?)').run(id, a.workerId, a.signature, a.signedAt);
       }
       if (ast) {
-        ctx.db.prepare(`INSERT INTO ast_records (charla_id, org_id, site_id, work_date, area, description, routine, activities_json, steps_json, epp_json, extra_json, status, ai_used)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, ctx.user.org_id, site.id, localDay(performedAt), ast.area, ast.description, ast.routine ? 1 : 0, JSON.stringify(ast.activities),
-          JSON.stringify(ast.steps), JSON.stringify(ast.epp), JSON.stringify(ast.extra), status, b.ast?.ai_used === true ? 1 : 0);
-        addAstEvent(ctx.db, id, ctx.user.id, null, status, ast.routine ? 'AST emitida (trabajo rutinario)' : 'AST emitida: trabajo no rutinario, enviada a autorización');
+        ctx.db.prepare(`INSERT INTO ast_records (charla_id, org_id, site_id, work_date, area, description, routine, activities_json, steps_json, epp_json, extra_json, status, ai_used, guide_json)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, ctx.user.org_id, site.id, localDay(performedAt), ast.area, ast.description, ast.routine ? 1 : 0, JSON.stringify(ast.activities),
+          JSON.stringify(ast.steps), JSON.stringify(ast.epp), JSON.stringify(ast.extra), status, b.ast?.ai_used === true ? 1 : 0, guided ? JSON.stringify(guided.guide) : null);
+        addAstEvent(ctx.db, id, ctx.user.id, null, status, guided?.stopped ? `AST emitida con el trabajo DETENIDO (Política «Detenerse»): ${[...guided.guide.stop.motives, guided.guide.stop.note].filter(Boolean).join(' · ')}`.slice(0, 600)
+          : ast.routine ? 'AST emitida (trabajo rutinario)' : 'AST emitida: trabajo no rutinario, enviada a autorización');
       }
     });
     const c = loadCharla(ctx, id);
@@ -198,8 +238,10 @@ export default function register(router) {
       // Trabajo no rutinario: observación a prevención y a los supervisores de la obra. No se trabaja hasta que uno lo autorice.
       notified = notifyUsers(ctx.db, ctx.user.org_id, fieldRecipients(ctx.db, ctx.user.org_id, site.id, { exceptId: ctx.user.id }), {
         topic: 'ast_authorization', refId: id, link: `#/charlas?c=${id}`, critical: true,
-        title: `AST por autorizar: ${topic}`,
-        body: `${site.name}${ast.area ? ` · ${ast.area}` : ''} · ${ast.routine ? 'Trabajo' : 'Trabajo NO rutinario'} emitido por ${ctx.user.full_name}. ${ast.description.slice(0, 300)} El trabajo no está autorizado hasta que prevención o la supervisión lo autorice.`,
+        title: guided?.stopped ? `Trabajo DETENIDO: ${topic}` : `AST por autorizar: ${topic}`,
+        body: guided?.stopped
+          ? `${site.name} · ${ast.area} · ${ctx.user.full_name} aplicó la Política «Detenerse». ${guided.failed.length ? `Respondió NO a: ${guided.failed.join(' / ')}. ` : ''}${[...guided.guide.stop.motives, guided.guide.stop.note].filter(Boolean).join(' · ')}. El trabajo no se reanuda hasta que prevención o la supervisión lo autorice.`.slice(0, 900)
+          : `${site.name}${ast.area ? ` · ${ast.area}` : ''} · ${ast.routine ? 'Trabajo' : 'Trabajo NO rutinario'} emitido por ${ctx.user.full_name}. ${ast.description.slice(0, 300)} El trabajo no está autorizado hasta que prevención o la supervisión lo autorice.`,
       });
     } else {
       archiveCharla(ctx, c, kind === 'ast' ? 'emitida' : 'registrada');

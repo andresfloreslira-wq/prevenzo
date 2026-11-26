@@ -180,6 +180,14 @@ async function openDetail(id, onChange = () => {}) {
     ${a ? html`<dl class="kv"><dt>¿Rutinario?</dt><dd>${a.routine ? 'Sí' : 'No'}</dd><dt>Trabajo</dt><dd>${a.description}</dd>
       ${a.epp.length ? html`<dt>EPP</dt><dd>${a.epp.join(', ')}</dd>` : ''}
       ${Object.entries(a.extra).map(([k, v]) => html`<dt>${c.template_extra.find((f) => f.k === k)?.label ?? k}</dt><dd>${v}</dd>`)}</dl>
+      ${a.guide ? html`<h2 class="fx-h">Lo marcado en terreno · ${a.guide.format_code ?? a.guide.name}</h2>
+        <dl class="kv"><dt>Tipo de trabajo</dt><dd>${a.guide.types.map((t) => t.label).join(' · ')}</dd>
+        ${a.guide.fields.map((f) => html`<dt>${f.label}</dt><dd>${f.value}</dd>`)}
+        <dt>Turno y clima</dt><dd>${a.guide.shift === 'noche' ? 'Noche' : 'Día'}${a.guide.weather.length ? ` · ${a.guide.weather.join(', ')}` : ''}</dd>
+        ${a.guide.conditions.length ? html`<dt>Condiciones del lugar</dt><dd><div class="ag-g">${a.guide.conditions.map((c) => html`<span class="pill mute">${c.label}</span>`)}</div></dd>` : ''}
+        <dt>Verificación</dt><dd>${a.guide.checks.filter((c) => c.answer === 'no').length ? html`<span class="pill crit">${a.guide.checks.filter((c) => c.answer === 'no').length} respuesta(s) NO</span>` : html`<span class="pill ok">Todo conforme</span>`}
+          ${a.guide.checks.filter((c) => c.answer === 'no').map((c) => html`<div class="hint">✕ ${c.text}</div>`)}</dd>
+        ${a.guide.stop ? html`<dt>Política «Detenerse»</dt><dd>${[...a.guide.stop.motives, a.guide.stop.note].filter(Boolean).join(' · ')}</dd>` : ''}</dl>` : ''}
       <h2 class="fx-h">Secuencia de pasos</h2>
       <div class="tw"><table><thead><tr><th>Paso</th><th>Peligro</th><th>Riesgo</th><th>Medida de control</th><th>Responsable</th></tr></thead><tbody>
       ${a.steps.map((s, i) => s.rows.map((r, j) => html`<tr>${j === 0 ? html`<td rowspan="${s.rows.length}"><b>${i + 1}.</b> ${s.text}</td>` : ''}<td>${r.hazard}</td><td>${r.risk}</td><td>${r.control}</td><td>${r.responsible || '—'}</td></tr>`))}
@@ -398,6 +406,11 @@ export async function openAst(onDone, preset = {}) {
   const tpl = meta.template;
   const activeSites = state.sites.filter((s) => s.active);
   if (activeSites.length === 0) { toast('Primero crea una obra en Configuración.', 'err'); return; }
+  // La empresa usa la AST guiada: se marcan casillas y el sistema propone riesgos, medidas y pasos.
+  if (meta.guide && !preset.full) {
+    (await import('../ast-guide.js')).openGuidedAst(onDone, { workers, meta, preset, pickView, signView, filterPick, openFull: () => openAst(onDone, { ...preset, full: true }) });
+    return;
+  }
   const draft = {
     site_id: state.siteFilter || activeSites[0].id, topic: '', area: '', description: '', routine: null, activities: [], epp: [], extra: {},
     steps: tpl.default_steps.length ? tpl.default_steps.map((t) => ({ text: t, rows: [{ hazard: '', risk: '', control: '', responsible: '' }] })) : [{ text: '', rows: [{ hazard: '', risk: '', control: '', responsible: '' }] }],

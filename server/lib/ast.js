@@ -14,6 +14,7 @@ import { normalizePhone } from './whatsapp.js';
 import { hasModule } from './modules.js';
 import { appUrl, queueMail } from './accounts.js';
 import { ACTIVITIES } from './ast-library.js';
+import { GUIDES } from './ast-guide.js';
 
 export const AST_STATUS = {
   vigente: 'Vigente',
@@ -41,6 +42,7 @@ export const DEFAULT_AST_TEMPLATE = {
   epp_options: ['Casco', 'Zapatos de seguridad', 'Lentes de seguridad', 'Guantes', 'Protector auditivo', 'Arnés de cuerpo completo', 'Respirador', 'Chaleco reflectante', 'Careta facial', 'Bloqueador solar'],
   extra: [], // campos propios: [{ k, label, type: text|textarea|select, options, required }]
   hazards: [], // biblioteca propia: [{ activity, hazard, risk, controls: [] }]
+  guide: null, // AST guiada (clave de ast-guide.js): el trabajador marca y el sistema propone riesgos, medidas y pasos
 };
 
 const loadCustom = (db, orgId, kind, key) => {
@@ -64,6 +66,7 @@ export function cleanAstTemplate(b) {
     epp_options: [...new Set(list(b.epp_options, 60).map((s) => text(s, 80)).filter(Boolean))],
     extra: [],
     hazards: [],
+    guide: GUIDES[b.guide] ? b.guide : null,
   };
   const used = new Set();
   for (const x of list(b.extra, 15)) {
@@ -229,7 +232,7 @@ export function decorateAst(r) {
   if (!r) return null;
   return {
     status: r.status, routine: Boolean(r.routine), work_date: r.work_date, area: r.area, description: r.description,
-    activities: JSON.parse(r.activities_json || '[]'), steps: JSON.parse(r.steps_json || '[]'), epp: JSON.parse(r.epp_json || '[]'), extra: JSON.parse(r.extra_json || '{}'),
+    activities: JSON.parse(r.activities_json || '[]'), steps: JSON.parse(r.steps_json || '[]'), epp: JSON.parse(r.epp_json || '[]'), extra: JSON.parse(r.extra_json || '{}'), guide: JSON.parse(r.guide_json || 'null'),
     ai_used: Boolean(r.ai_used), authorized_by: r.authorized_by, authorized_by_name: r.authorized_by_name ?? null, authorized_at: r.authorized_at,
     auth_signature: r.auth_signature, auth_note: r.auth_note, closed_at: r.closed_at, closed_by_name: r.closed_by_name ?? null,
   };

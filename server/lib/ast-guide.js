@@ -1,0 +1,277 @@
+// AST guiada: en vez de escribir peligro → riesgo → control paso a paso, el trabajador marca el tipo de trabajo y las
+// condiciones del lugar, y el sistema le propone los riesgos (con su código de la matriz), las medidas de control,
+// el EPP y los pasos de la tarea. Responde una verificación antes de iniciar: con un «No», la AST queda detenida
+// (pendiente de autorización) y se avisa a supervisión y prevención.
+// Por dentro se guarda como cualquier AST (pasos con peligro, riesgo, control y responsable) más lo marcado en guide_json.
+import { HttpError } from './http.js';
+import { ACTIVITIES } from './ast-library.js';
+
+const text = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const arr = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
+
+const R = (id, code, label, harm, measures, epp = []) => ({ id, code, label, harm, measures, epp });
+const S = (text_, risk, control) => ({ text: text_, risk, control });
+const TRUCK = [
+  S('Estacionar y estabilizar el camión; señalizar la zona de trabajo', 'atropello', 'Conos y señalización, baliza encendida y estabilizadores con placas de apoyo en terreno firme'),
+  S('Verificar ausencia de tensión en el punto de trabajo', 'electrico', '5 reglas de oro y detector de tensión probado'),
+];
+const DOWN = S('Bajar, probar el funcionamiento y retirar la señalización', 'caida_objetos', 'Herramientas en bolso o cuerda; zona bajo el canastillo despejada antes de retirar los conos');
+
+// Guía para mantención de alumbrado público (formato B&M-SGI-HSEQ-F020; códigos de la matriz de riesgos MR-001).
+const ALUMBRADO = {
+  key: 'alumbrado',
+  name: 'Alumbrado público',
+  format_code: 'B&M-SGI-HSEQ-F020',
+  matrix_ref: 'MR-001',
+  activities: ['alumbrado'],
+  intro: 'Hazla en terreno, con toda la cuadrilla y antes de empezar.',
+  fields: [
+    { k: 'ot', label: 'N° OT / folio mandante' },
+    { k: 'poste', label: 'N° poste / luminaria' },
+    { k: 'patente', label: 'Patente camión / vehículo' },
+  ],
+  weather: ['Despejado', 'Lluvia', 'Viento'],
+  // Lo marcado en «El trabajo» deja marcadas estas condiciones del lugar (se pueden desmarcar).
+  auto: { night: 'nocturno', weather: { Lluvia: 'lluvia', Viento: 'viento' } },
+  types: [
+    { id: 'mantencion', label: 'Mantención / recambio de luminaria', risks: ['electrico', 'altura', 'volcamiento', 'atropello', 'caida_objetos'],
+      steps: [...TRUCK, S('Subir en canastillo y cambiar la luminaria', 'altura', 'Arnés con estrobo anclado al canastillo; respetar la distancia a la red de media tensión'), DOWN] },
+    { id: 'equipo', label: 'Cambio de equipo (driver, ballast, fotocelda)', risks: ['electrico', 'altura', 'volcamiento', 'atropello', 'caida_objetos'],
+      steps: [...TRUCK, S('Subir en canastillo y cambiar el equipo (driver, ballast o fotocelda)', 'electrico', 'Circuito desenergizado y verificado; guantes dieléctricos y herramientas aisladas 1000 V'), DOWN] },
+    { id: 'instalacion', label: 'Instalación de luminaria nueva', risks: ['electrico', 'altura', 'volcamiento', 'atropello', 'caida_objetos', 'sobreesfuerzo'],
+      steps: [...TRUCK, S('Subir la luminaria, fijarla al brazo y conectarla', 'caida_objetos', 'Izar con cuerda o bolso, nunca en la mano; zona bajo el canastillo delimitada'), DOWN] },
+    { id: 'poste', label: 'Montaje o retiro de poste', activities: ['postes'], risks: ['volcamiento', 'atropello', 'caida_objetos', 'sobreesfuerzo', 'electrico', 'excavacion'],
+      steps: [S('Señalizar y cerrar la zona; revisar redes aéreas y subterráneas', 'atropello', 'Conos, barreras y paletero; detección de servicios antes de excavar'),
+        S('Estabilizar el camión pluma y estrobar el poste', 'volcamiento', 'Estabilizadores con placas en terreno firme; eslingas revisadas; nadie bajo la carga'),
+        S('Izar, aplomar y fijar (o retirar) el poste', 'electrico', 'Vigía dedicado y distancia de seguridad a las redes energizadas'),
+        S('Rellenar, compactar y retirar la señalización', 'sobreesfuerzo', 'Levantar entre dos o con ayuda mecánica; máximo 25 kg por persona')] },
+    { id: 'tendido', label: 'Tendido / reparación de conductor o acometida BT', risks: ['electrico', 'altura', 'volcamiento', 'atropello', 'cortes'],
+      steps: [...TRUCK, S('Tender, empalmar o reparar el conductor', 'electrico', 'Trabajar sin tensión, con puesta a tierra, guantes dieléctricos y herramientas aisladas'), DOWN] },
+    { id: 'tablero', label: 'Maniobra en tablero, empalme o fusibles NH', risks: ['electrico', 'arco', 'cortes'],
+      steps: [S('Señalizar y abrir el tablero; revisar su estado', 'arco', 'Ropa ignífuga y careta facial; ubicarse fuera de la línea del tablero'),
+        S('Maniobrar protecciones o retirar fusibles NH', 'arco', 'Maniobrar sin carga y con manilla extractora NH'),
+        S('Verificar ausencia de tensión e intervenir', 'electrico', '5 reglas de oro, detector de tensión probado y guantes dieléctricos'),
+        S('Normalizar, cerrar el tablero y probar', 'electrico', 'Retirar herramientas y avisar a la cuadrilla antes de energizar')] },
+    { id: 'civiles', label: 'Obras civiles (excavación, fundación, cámara)', activities: ['excavacion'], risks: ['excavacion', 'sobreesfuerzo', 'atropello', 'cortes', 'particulas'],
+      steps: [S('Señalizar la zona y detectar servicios subterráneos', 'excavacion', 'Detección de servicios; barreras y señalización de la excavación'),
+        S('Excavar y dejar el material lejos del borde', 'excavacion', 'Material a más de 0,6 m del borde; taludes o entibación según la profundidad'),
+        S('Construir la fundación o cámara', 'sobreesfuerzo', 'Levantar entre dos o con ayuda mecánica; postura correcta'),
+        S('Rellenar, limpiar y retirar la señalización', 'atropello', 'Mantener conos y ropa de alta visibilidad hasta terminar')] },
+    { id: 'soldadura', label: 'Soldadura o corte (brazos, soportes)', activities: ['caliente'], risks: ['soldadura', 'particulas', 'cortes'],
+      steps: [S('Despejar la zona de materiales combustibles y ubicar el extintor', 'soldadura', 'Sin combustibles cerca; extintor PQS a mano y biombo'),
+        S('Soldar o cortar la pieza', 'soldadura', 'Ropa y careta de soldador; ventilación para los humos'),
+        S('Enfriar, revisar que no queden puntos calientes y ordenar', 'particulas', 'Lentes de seguridad y careta facial al esmerilar o cortar')] },
+    { id: 'poda', label: 'Poda de ramas que interfieren', risks: ['altura', 'caida_objetos', 'cortes', 'particulas', 'electrico', 'volcamiento', 'atropello'],
+      steps: [...TRUCK, S('Podar las ramas desde el canastillo', 'caida_objetos', 'Zona bajo la poda cerrada; cortar en trozos chicos; distancia a la red de media tensión'), DOWN] },
+    { id: 'inspeccion', label: 'Inspección / levantamiento nocturno', risks: ['atropello', 'agresion', 'fatiga'],
+      steps: [S('Recorrer el sector en vehículo y registrar las luminarias', 'fatiga', 'Pausas, rotación de tareas y no conducir con sueño'),
+        S('Detenerse y bajar a revisar un punto', 'atropello', 'Estacionar fuera de la pista con baliza; ropa de alta visibilidad'),
+        S('Tratar con vecinos o terceros', 'agresion', 'No confrontar: retirarse y avisar; trabajar siempre en pareja')] },
+    { id: 'escala', label: 'Trabajo con escala portátil', risks: ['altura', 'caida_objetos', 'electrico', 'atropello'],
+      steps: [S('Revisar la escala y ubicarla en terreno firme', 'altura', 'Escala en buen estado, amarrada y con 3 puntos de apoyo'),
+        S('Subir y ejecutar el trabajo', 'altura', 'Arnés anclado; no sobrepasar el tercer peldaño desde arriba; un compañero afirma la escala'),
+        S('Bajar herramientas y retirar la escala', 'caida_objetos', 'Herramientas en bolso; zona bajo la escala delimitada')] },
+    { id: 'otro', label: 'Otro trabajo', other: true, risks: [], steps: [] },
+  ],
+  conditions: [
+    { id: 'nocturno', label: 'Trabajo nocturno', risks: ['atropello', 'fatiga'] },
+    { id: 'alto_flujo', label: 'Vía de alto flujo vehicular', risks: ['atropello'] },
+    { id: 'peatones', label: 'Peatones, ciclovía o colegio cerca', risks: ['atropello', 'caida_objetos'] },
+    { id: 'mt', label: 'Red de media tensión (MT) cerca', risks: ['electrico'], alert: 'Red de media tensión cerca: vigía dedicado y distancia de seguridad en todo momento.' },
+    { id: 'telecom', label: 'Cables de telecomunicaciones', risks: ['electrico'] },
+    { id: 'arboles', label: 'Árboles o ramas en la zona', risks: ['caida_objetos', 'electrico'] },
+    { id: 'terreno', label: 'Terreno blando, irregular o en pendiente', risks: ['volcamiento'], alert: 'Terreno blando o en pendiente: placas de apoyo en los estabilizadores y nivelar antes de subir.' },
+    { id: 'lluvia', label: 'Lluvia o piso mojado', risks: ['electrico', 'altura'], alert: 'Con lluvia no se interviene con tensión: evalúa con tu supervisor antes de seguir.' },
+    { id: 'viento', label: 'Viento fuerte', risks: ['volcamiento', 'altura', 'caida_objetos'], alert: 'Viento fuerte: no subas al canastillo si supera el límite del fabricante.' },
+    { id: 'tormenta', label: 'Tormenta eléctrica', risks: ['electrico'], stop: true, alert: 'Con tormenta eléctrica NO se trabaja: aplica la Política «Detenerse».' },
+    { id: 'calor', label: 'Calor extremo / radiación UV alta', risks: ['uv'] },
+    { id: 'perros', label: 'Perros o terceros conflictivos', risks: ['agresion'] },
+  ],
+  risks: [
+    R('electrico', 'F1', 'Contacto eléctrico (baja o media tensión)', 'Electrocución, quemaduras, paro cardiorrespiratorio',
+      ['5 reglas de oro', 'Detector de tensión probado', 'Guantes dieléctricos con prueba vigente', 'Herramientas aisladas 1000 V', 'Puesta a tierra', 'Distancia a red MT respetada', 'Vigía dedicado'],
+      ['Guantes dieléctricos (1000 V)', 'Calzado de seguridad dieléctrico']),
+    R('arco', 'H1', 'Arco eléctrico (tableros, fusibles NH)', 'Quemaduras graves y daño a la vista',
+      ['Ropa ignífuga', 'Careta facial', 'Manilla extractora NH', 'Maniobrar sin carga', 'Fuera de la línea del tablero'], ['Careta facial antiarco', 'Ropa ignífuga']),
+    R('altura', 'A3', 'Caída de altura (canastillo, escala, poste)', 'Caída de distinto nivel: fracturas, lesiones graves o muerte',
+      ['Arnés + estrobo anclado al canastillo', 'Curso y examen de altura vigentes', 'Escala amarrada y 3 puntos de apoyo', 'No sobrepasar baranda del canastillo'], ['Arnés de cuerpo completo + estrobo']),
+    R('volcamiento', 'I2', 'Volcamiento del camión hidroelevador', 'Aplastamiento o caída desde el canastillo',
+      ['Check list del camión', 'Estabilizadores con placas de apoyo', 'Terreno firme y nivelado', 'No exceder carga del canastillo', 'Viento bajo el límite del fabricante']),
+    R('atropello', 'I1', 'Atropello o golpe por vehículos', 'Atropello, golpes, lesiones graves o muerte',
+      ['Conos y señalización (Manual de Señalización, Cap. 5)', 'Ropa de alta visibilidad', 'Paletero', 'Camión con baliza como barrera', 'Iluminación en trabajo nocturno'], ['Ropa de alta visibilidad']),
+    R('caida_objetos', 'B2', 'Caída de objetos desde altura', 'Golpes a trabajadores o terceros bajo el punto de trabajo',
+      ['Zona bajo el canastillo delimitada', 'Casco con barbiquejo', 'Bolso o cuerda para subir herramientas']),
+    R('cortes', 'B3·B4', 'Cortes y golpes con herramientas', 'Cortes, contusiones y atrapamiento de manos',
+      ['Guantes de cabritilla o anticorte', 'Herramientas en buen estado', 'Manos fuera de la línea de fuego'], ['Guantes de cabritilla']),
+    R('particulas', 'H2', 'Proyección de partículas', 'Lesión ocular y heridas en el rostro', ['Lentes de seguridad', 'Careta facial (esmeril, corte)']),
+    R('soldadura', 'Q1', 'Soldadura: quemaduras, humos, incendio', 'Quemaduras, intoxicación por humos e incendio',
+      ['Ropa y careta de soldador', 'Biombo', 'Extintor PQS a mano', 'Sin combustibles cerca'], ['Ropa de soldador']),
+    R('excavacion', 'A2·B1', 'Excavación: derrumbe o caída a zanja', 'Atrapamiento por derrumbe, caída a la zanja o daño a servicios',
+      ['Detección de servicios subterráneos', 'Barreras y señalización', 'Material a más de 0,6 m del borde', 'Taludes o entibación']),
+    R('sobreesfuerzo', 'R1', 'Sobreesfuerzo (luminarias, postes, cables)', 'Lesión lumbar o musculoesquelética',
+      ['Máximo 25 kg por persona', 'Levantar entre dos o con ayuda mecánica', 'Postura correcta']),
+    R('uv', 'P1·P5', 'Radiación UV, calor o frío', 'Golpe de calor, quemaduras solares o hipotermia',
+      ['Bloqueador solar', 'Hidratación', 'Legionario / manga larga', 'Pausas'], ['Bloqueador solar / legionario']),
+    R('agresion', 'C1·C2', 'Agresión de terceros / mordedura de perros', 'Lesiones y mordeduras',
+      ['No confrontar: retirarse y avisar', 'Trabajar siempre en pareja', 'Observar el entorno antes de bajar']),
+    R('fatiga', 'D1', 'Fatiga y somnolencia (turno nocturno)', 'Pérdida de atención y accidente de tránsito', ['Pausas activas', 'Rotación de tareas', 'No conducir con sueño']),
+  ],
+  epp: ['Casco clase E con barbiquejo', 'Lentes de seguridad', 'Careta facial antiarco', 'Guantes dieléctricos (1000 V)', 'Guantes de cabritilla', 'Ropa ignífuga', 'Ropa de alta visibilidad',
+    'Calzado de seguridad dieléctrico', 'Arnés de cuerpo completo + estrobo', 'Protector auditivo', 'Bloqueador solar / legionario', 'Ropa de soldador'],
+  epp_base: ['Casco clase E con barbiquejo', 'Lentes de seguridad', 'Calzado de seguridad dieléctrico'],
+  checks: [
+    { id: 'c1', text: '¿Todos tienen la capacitación, cursos y exámenes vigentes para esta tarea?' },
+    { id: 'c2', text: '¿Herramientas, equipos y EPP fueron revisados y están en buen estado?' },
+    { id: 'c3', text: '¿El camión hidroelevador tiene check list del día y certificación vigente?' },
+    { id: 'c4', text: '¿La zona de trabajo está señalizada y delimitada para vehículos y peatones?' },
+    { id: 'c5', text: '¿Se aplicaron las 5 reglas de oro y se verificó ausencia de tensión con detector probado?' },
+    { id: 'c6', text: '¿Se aseguraron las distancias de seguridad a la red de media tensión?' },
+    { id: 'c7', text: '¿El clima permite trabajar (sin lluvia intensa, viento fuerte ni tormenta eléctrica)?' },
+    { id: 'c8', text: '¿Se hizo la charla operacional y todos entienden los pasos y riesgos de la tarea?' },
+    { id: 'c9', text: '¿Todos saben a quién llamar en emergencia (ACHS 1404) y dónde está el centro asistencial más cercano?' },
+  ],
+  stop: {
+    title: 'Política «Detenerse» (B&M-SGI-HSEQ-POL-001)',
+    steps: ['DETENER y asegurar el área', 'INFORMAR al supervisor', 'EVALUAR con supervisor y Prevención', 'CORREGIR el riesgo', 'REANUDAR solo con autorización'],
+    motives: ['Condición insegura', 'Acción insegura', 'Clima adverso', 'EPP o herramienta dañada', 'Sin bloqueo / sin verificar tensión', 'Otro'],
+    note: 'Todo trabajador tiene el derecho y el deber de detener un trabajo inseguro. Nadie será sancionado por detenerse de buena fe.',
+  },
+};
+
+export const GUIDES = { alumbrado: ALUMBRADO };
+export const GUIDE_LIST = Object.values(GUIDES).map((g) => ({ key: g.key, name: g.name, format_code: g.format_code }));
+export const guideOf = (template) => GUIDES[template?.guide] ?? null;
+
+// Riesgos, pasos, EPP y alertas que corresponden a lo marcado (sin IA): es lo mismo que calcula el teléfono sin señal.
+export function suggestFor(guide, { types = [], conditions = [] }) {
+  const ts = guide.types.filter((t) => types.includes(t.id));
+  const cs = guide.conditions.filter((c) => conditions.includes(c.id));
+  const risks = [...new Set([...ts.flatMap((t) => t.risks), ...cs.flatMap((c) => c.risks)])];
+  const seen = new Set();
+  const steps = ts.flatMap((t) => t.steps).filter((s) => !seen.has(s.text) && seen.add(s.text)).slice(0, 10);
+  const epp = [...new Set([...guide.epp_base, ...guide.risks.filter((r) => risks.includes(r.id)).flatMap((r) => r.epp)])];
+  return { risks, steps, epp, alerts: cs.filter((c) => c.alert).map((c) => c.alert), stop: cs.some((c) => c.stop) };
+}
+
+// Valida lo que marcó el trabajador y arma la AST completa. `emitter` queda como responsable de las medidas.
+export function buildGuidedAst(guide, g, { emitter }) {
+  if (!g || typeof g !== 'object') throw new HttpError(400, 'Faltan los datos de la AST.');
+  const types = [...new Set(arr(g.types, 12))].filter((id) => guide.types.some((t) => t.id === id));
+  if (!types.length) throw new HttpError(400, 'Marca al menos un tipo de trabajo.');
+  const typeDefs = guide.types.filter((t) => types.includes(t.id));
+  const other = text(g.other, 200);
+  if (typeDefs.some((t) => t.other) && other.length < 5) throw new HttpError(400, 'Describe el otro trabajo que harán.');
+  const address = text(g.address, 200);
+  if (address.length < 4) throw new HttpError(400, 'Falta la dirección exacta del trabajo.');
+  const conditions = [...new Set(arr(g.conditions, 20))].filter((id) => guide.conditions.some((c) => c.id === id));
+  const condDefs = guide.conditions.filter((c) => conditions.includes(c.id));
+  const fields = Object.fromEntries(guide.fields.map((f) => [f.k, text(g.fields?.[f.k], 80)]).filter(([, v]) => v));
+  const shift = g.shift === 'noche' ? 'noche' : 'dia';
+  const weather = [...new Set(arr(g.weather, 5))].filter((w) => guide.weather.includes(w));
+  const notes = text(g.notes, 600);
+
+  // Riesgos con las medidas que se van a aplicar (de la guía, o propios sacados de la matriz IPER o la biblioteca).
+  const risks = [];
+  const seen = new Set();
+  for (const x of arr(g.risks, 30)) {
+    const def = guide.risks.find((r) => r.id === x?.id);
+    if (def) {
+      if (seen.has(def.id)) continue;
+      seen.add(def.id);
+      const measures = [...new Set([...arr(x.measures, 20).filter((m) => def.measures.includes(m)), ...arr(x.extra, 5).map((m) => text(m, 200)).filter(Boolean)])];
+      if (!measures.length) throw new HttpError(400, `«${def.label}»: marca al menos una medida de control.`);
+      risks.push({ id: def.id, code: def.code, label: def.label, harm: def.harm, measures });
+    } else if (x?.custom) {
+      const label = text(x.label, 200);
+      const measures = [...new Set(arr(x.measures, 12).map((m) => text(m, 200)).filter(Boolean))];
+      if (!label) continue;
+      if (!measures.length) throw new HttpError(400, `«${label}»: agrega al menos una medida de control.`);
+      risks.push({ id: null, code: text(x.code, 20) || null, label, harm: text(x.harm, 200) || label, measures });
+    }
+  }
+  if (!risks.length) throw new HttpError(400, 'Marca los riesgos del trabajo y sus medidas de control.');
+
+  // Verificación antes de iniciar: todas respondidas. Un «No» detiene el trabajo.
+  const checks = guide.checks.map((c) => {
+    const a = g.checks?.[c.id];
+    if (!['si', 'no', 'na'].includes(a)) throw new HttpError(400, 'Responde todas las preguntas de la verificación antes de iniciar.');
+    return { id: c.id, text: c.text, answer: a };
+  });
+  const failed = checks.filter((c) => c.answer === 'no');
+  const stopped = failed.length > 0 || condDefs.some((c) => c.stop);
+  let stop = null;
+  if (stopped) {
+    const motives = [...new Set(arr(g.stop?.motives, 6))].filter((m) => guide.stop.motives.includes(m));
+    const note = text(g.stop?.note, 600);
+    if (!motives.length && !note) throw new HttpError(400, 'Hay una condición que impide iniciar: indica el motivo de la detención.');
+    stop = { motives, note };
+  }
+
+  // Pasos de la tarea: qué voy a hacer, qué puede pasar y cómo lo evito.
+  const steps = arr(g.steps, 12).map((s) => ({ text: text(s?.text, 300), risk: text(s?.risk, 300), control: text(s?.control, 600), risk_id: guide.risks.some((r) => r.id === s?.risk_id) ? s.risk_id : null }))
+    .filter((s) => s.text || s.risk || s.control);
+  if (!steps.length) throw new HttpError(400, 'Agrega al menos un paso de la tarea.');
+  steps.forEach((s, i) => {
+    if (s.text.length < 3) throw new HttpError(400, `Paso ${i + 1}: falta describir qué se va a hacer.`);
+    if (!s.risk) throw new HttpError(400, `Paso ${i + 1}: falta el riesgo principal.`);
+    if (!s.control) throw new HttpError(400, `Paso ${i + 1}: falta cómo se controla.`);
+  });
+  const epp = [...new Set(arr(g.epp, 30).map((e) => text(e, 80)).filter(Boolean))];
+  if (!epp.length) throw new HttpError(400, 'Marca el EPP que usará la cuadrilla.');
+
+  const labels = typeDefs.map((t) => (t.other ? other : t.label));
+  const topic = labels.join(' + ').slice(0, 200);
+  const parts = [
+    `${labels.join('; ')} en ${address}.`,
+    fields.poste ? `Poste / luminaria ${fields.poste}.` : '',
+    fields.ot ? `OT ${fields.ot}.` : '',
+    fields.patente ? `Vehículo ${fields.patente}.` : '',
+    `Turno ${shift === 'noche' ? 'noche' : 'día'}${weather.length ? `, clima ${weather.join(' y ').toLowerCase()}` : ''}.`,
+    condDefs.length ? `Condiciones del lugar: ${condDefs.map((c) => c.label.toLowerCase()).join(', ')}.` : '',
+    notes ? `Observaciones: ${notes}` : '',
+  ];
+  const harmOf = (id) => guide.risks.find((r) => r.id === id)?.harm;
+  const astSteps = [
+    { text: 'Antes de iniciar: riesgos del trabajo y medidas de control que se aplicarán',
+      rows: risks.map((r) => ({ hazard: `${r.label}${r.code ? ` (${guide.matrix_ref} ${r.code})` : ''}`, risk: r.harm, control: r.measures.join('; '), responsible: emitter })) },
+    ...steps.map((s) => ({ text: s.text, rows: [{ hazard: s.risk, risk: harmOf(s.risk_id) ?? s.risk, control: s.control, responsible: emitter }] })),
+  ];
+  return {
+    topic, area: address,
+    ast: {
+      description: parts.filter(Boolean).join(' '), area: address, routine: !stopped && !typeDefs.some((t) => t.other),
+      activities: [...new Set([...guide.activities, ...typeDefs.flatMap((t) => t.activities ?? [])])].filter((a) => ACTIVITIES[a]),
+      steps: astSteps, epp, extra: {},
+    },
+    guide: { key: guide.key, name: guide.name, format_code: guide.format_code, types: typeDefs.map((t) => ({ id: t.id, label: t.other ? other : t.label })),
+      conditions: condDefs.map((c) => ({ id: c.id, label: c.label })), fields: guide.fields.filter((f) => fields[f.k]).map((f) => ({ ...f, value: fields[f.k] })),
+      shift, weather, notes, risks: risks.map(({ id, code, label, measures }) => ({ id, code, label, measures })), checks, stopped, stop },
+    stopped, failed: failed.map((c) => c.text),
+  };
+}
+
+// ───────────── Revisión con IA ─────────────
+export const GUIDE_AI = (guide) => `Eres prevencionista de riesgos en Chile y revisas un Análisis Seguro de Trabajo (AST) de una cuadrilla de ${guide.name.toLowerCase()} antes de que empiece a trabajar.
+Recibes lo que marcó la cuadrilla y el catálogo de riesgos de la empresa (con su id). Responde SOLO un objeto JSON válido, sin texto adicional:
+{"risks":["<id del catálogo que falta marcar>"],"extra_measures":{"<id>":["medida concreta que no está en el catálogo"]},"steps":[{"text":"qué se hace","risk_id":"<id del catálogo>","risk":"qué puede pasar, en pocas palabras","control":"cómo se evita, concreto"}],"alerts":["advertencia breve y directa para la cuadrilla"]}
+Reglas: usa solo ids del catálogo; en "risks" pon solo los que faltan según el trabajo y las condiciones; máximo 2 medidas extra por riesgo y solo si de verdad faltan; entre 3 y 6 pasos en orden, cortos y en lenguaje de terreno;
+máximo 3 alertas, solo por algo que hoy cambia el riesgo (clima, tránsito, media tensión, noche); no inventes datos de la empresa ni normas; si algo impide trabajar con seguridad, dilo en una alerta que empiece con "DETENERSE:".`;
+
+export function parseGuideAi(guide, answer) {
+  if (typeof answer !== 'string') return null;
+  try {
+    const j = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));
+    const ids = new Set(guide.risks.map((r) => r.id));
+    const steps = arr(j.steps, 8).map((s) => ({ text: text(s?.text, 300), risk_id: ids.has(s?.risk_id) ? s.risk_id : null, risk: text(s?.risk, 300), control: text(s?.control, 600) })).filter((s) => s.text.length >= 3 && s.risk && s.control);
+    const extra = {};
+    for (const [id, list] of Object.entries(j.extra_measures ?? {})) {
+      if (!ids.has(id)) continue;
+      const known = new Set(guide.risks.find((r) => r.id === id).measures.map((m) => m.toLowerCase()));
+      const ms = arr(list, 2).map((m) => text(m, 200)).filter((m) => m && !known.has(m.toLowerCase()));
+      if (ms.length) extra[id] = ms;
+    }
+    return { risks: arr(j.risks, 14).filter((id) => ids.has(id)), extra_measures: extra, steps, alerts: arr(j.alerts, 3).map((a) => text(a, 300)).filter(Boolean) };
+  } catch {
+    return null;
+  }
+}

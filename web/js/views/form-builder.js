@@ -56,7 +56,7 @@ function paint() {
     </div>
     <div class="grid g2e" style="margin-top:16px">
       <section class="panel"><div class="top" style="margin:0 0 8px"><h2 style="margin:0">🦺 Formato AST/ART ${data.ast_template.customized ? html`<span class="pill info">personalizado</span>` : ''}</h2><span class="actions"><button class="btn small" type="button" data-ast-tpl>Editar</button>${fmtBtn('data-fmt="ast"', 'ast')}</span></div>
-        <p class="m hint">Descripción mínima de ${data.ast_template.min_description} caracteres · ${data.ast_template.require_responsible ? 'responsable obligatorio' : 'responsable opcional'} · ${data.ast_template.default_steps.length} paso(s) por defecto · ${data.ast_template.extra.length} campo(s) propio(s) · ${data.ast_template.hazards.length} peligro(s) en la biblioteca propia${data.ast_template.routine_requires_auth ? ' · también las rutinarias se autorizan' : ''}.</p></section>
+        <p class="m hint">Descripción mínima de ${data.ast_template.min_description} caracteres · ${data.ast_template.require_responsible ? 'responsable obligatorio' : 'responsable opcional'} ·${data.ast_template.guide ? ` AST guiada (${(data.ast_guides ?? []).find((g) => g.key === data.ast_template.guide)?.name ?? ''}) ·` : ''} ${data.ast_template.default_steps.length} paso(s) por defecto · ${data.ast_template.extra.length} campo(s) propio(s) · ${data.ast_template.hazards.length} peligro(s) en la biblioteca propia${data.ast_template.routine_requires_auth ? ' · también las rutinarias se autorizan' : ''}.</p></section>
       <section class="panel"><div class="top" style="margin:0 0 8px"><h2 style="margin:0">🗣️ Temas de charlas de 5 minutos <b>${data.charla_topics.topics.length}</b></h2><span class="actions"><button class="btn small" type="button" data-topics>Editar</button>${fmtBtn('data-fmt="asistencia"', 'asistencia')}</span></div>
         <p class="m hint">Temas propios que aparecen como opciones al registrar una charla${data.charla_topics.hide_builtin ? ' (la biblioteca de Prevenzo está oculta)' : ', junto a la biblioteca de Prevenzo'}.</p></section>
     </div>
@@ -276,6 +276,8 @@ function openAstTemplate() {
       <label class="chk"><input type="checkbox" id="af-resp" ${t.require_responsible ? 'checked' : ''}> Cada medida de control con responsable (obligatorio)</label>
       <label class="chk"><input type="checkbox" id="af-area" ${t.require_area ? 'checked' : ''}> Área o sector obligatorio</label>
       <label class="chk"><input type="checkbox" id="af-auth" ${t.routine_requires_auth ? 'checked' : ''}> También los trabajos rutinarios requieren autorización</label>
+      <label>Forma de llenar la AST en terreno<select id="af-guide"><option value="">Completa: se escriben los pasos con peligro, riesgo y control</option>${(data.ast_guides ?? []).map((g) => html`<option value="${g.key}" ${t.guide === g.key ? 'selected' : ''}>Guiada · ${g.name} (${g.format_code}): se marcan casillas y Prevenzo propone riesgos, medidas y pasos</option>`)}</select></label>
+      <p class="hint" style="margin-top:-6px">En la guiada, el trabajador marca el tipo de trabajo y las condiciones del lugar; el sistema propone los riesgos de la matriz, las medidas de control, el EPP y los pasos, y puede revisarlos con IA. Un «No» en la verificación deja el trabajo detenido hasta que supervisión o prevención lo autorice.</p>
       <div id="af-steps" class="fb-box"><h4>Pasos con que parte cada AST</h4>${rowsEditor(t.default_steps.map((x) => ({ text: x })))}<button class="btn small" type="button" data-add-row>+ Agregar paso</button></div>
       <label>Opciones de EPP <span class="hint">una por línea</span><textarea id="af-epp" rows="5">${t.epp_options.join('\n')}</textarea></label>
       <h4>Campos propios</h4><p class="hint">Por ejemplo: "N° de OT", "Turno" o "Empresa contratista".</p>
@@ -296,7 +298,7 @@ function openAstTemplate() {
   $('#af', drawer).addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = {
-      min_description: Number($('#af-min', drawer).value), require_responsible: $('#af-resp', drawer).checked, require_area: $('#af-area', drawer).checked, routine_requires_auth: $('#af-auth', drawer).checked,
+      min_description: Number($('#af-min', drawer).value), require_responsible: $('#af-resp', drawer).checked, require_area: $('#af-area', drawer).checked, routine_requires_auth: $('#af-auth', drawer).checked, guide: $('#af-guide', drawer).value || null,
       default_steps: $$('#af-steps .fb-t', drawer).map((i) => i.value.trim()).filter(Boolean),
       epp_options: $('#af-epp', drawer).value.split('\n').map((x) => x.trim()).filter(Boolean),
       extra: $$('.fb-extra', drawer).map((x) => ({ k: x.dataset.k || undefined, label: $('.fx-label', x).value, type: $('.fx-type', x).value, options: $('.fx-opts', x).value.split(',').map((o) => o.trim()).filter(Boolean), required: $('.fx-req', x).checked })),
