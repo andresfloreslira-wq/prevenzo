@@ -11,3 +11,12 @@ if (new URLSearchParams(location.search).get('print') === '1') {
   const ready = Promise.all(imgs.map((i) => new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })));
   Promise.race([ready, new Promise((r) => setTimeout(r, 4000))]).then(() => setTimeout(() => window.print(), 150));
 }
+// Formato Word en el celular: la hoja se achica para que se vea completa en el ancho de la pantalla (al imprimir vuelve a su tamaño).
+const sheet = document.querySelector('.page');
+if (sheet) {
+  const fit = () => { sheet.style.zoom = ''; sheet.style.maxWidth = 'none'; const vw = Math.min(window.innerWidth, document.documentElement.clientWidth, window.screen?.width || Infinity); const z = Math.min(1, vw / (sheet.offsetWidth + 16)); if (z < 1) sheet.style.zoom = String(z); else sheet.style.maxWidth = ''; };
+  fit();
+  window.addEventListener('resize', fit);
+  window.addEventListener('beforeprint', () => { sheet.style.zoom = ''; sheet.style.maxWidth = ''; });
+  window.addEventListener('afterprint', fit);
+}
