@@ -71,8 +71,9 @@ export function alertEmail(n, { appUrl = '', org = {}, now = new Date() } = {}) 
   const base = String(appUrl || '').replace(/\/$/, '');
   const href = base ? `${base}/${n.link ?? ''}` : null;
   const orgName = org.name || '';
-  const logo = base && org.id && org.hasLogo
-    ? `<img src="${esc(`${base}/api/public/org-logo/${encodeURIComponent(org.id)}`)}" alt="${esc(orgName)}" height="44" style="display:block;border:0;height:44px;width:auto;max-width:200px">`
+  const logoSrc = org.logoUrl || (base && org.id && org.hasLogo ? `${base}/api/public/org-logo/${encodeURIComponent(org.id)}` : null);
+  const logo = logoSrc
+    ? `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td valign="middle"><img src="${esc(logoSrc)}" alt="${esc(orgName)}" height="48" style="display:block;border:0;height:48px;width:auto;max-width:160px"></td>${orgName ? `<td valign="middle" style="padding-left:12px;font:800 15px/1.25 ${FONT_DISPLAY};color:${INK};max-width:220px">${esc(orgName)}</td>` : ''}</tr></table>`
     : `<div style="font:800 17px/1.3 ${FONT_DISPLAY};color:${INK}">${esc(orgName || 'Prevenzo')}</div>`;
   const { rows, rest } = splitBody(n.body, meta.fields);
 
@@ -115,7 +116,12 @@ ${rows.map(([k, v], i) => `<tr><td style="padding:12px 16px;${i ? `border-top:1p
   ${orgName ? `<b style="color:${INK}">${esc(orgName)}</b> · Prevención de Riesgos<br>` : ''}
   Aviso automático del sistema de gestión de seguridad y salud en el trabajo. No respondas este correo.<br>
   Para dejar de recibir avisos por correo: Prevenzo → Configuración → Mi cuenta.
-  <div style="margin-top:12px;font-size:11px;color:#98a29f">Enviado con <a href="https://prevenzo.cl" style="color:#98a29f">Prevenzo</a> · Prevención que se ve</div>
+  <table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:16px auto 0"><tr>
+    <td style="font:500 11px ${FONT};color:#98a29f;padding-right:8px">Enviado con</td>
+    <td>${base ? `<a href="https://prevenzo.cl"><img src="${esc(`${base}/mail-logo.png`)}" width="22" height="22" alt="Prevenzo" style="display:block;border:0;width:22px;height:22px;border-radius:6px"></a>` : ''}</td>
+    <td style="font:700 12px ${FONT_DISPLAY};color:#5d6d68;padding-left:6px">Prevenzo</td>
+    <td style="font:400 11px ${FONT};color:#98a29f;padding-left:6px">· Prevención que se ve</td>
+  </tr></table>
 </td></tr>
 </table>
 </td></tr></table></body></html>`;
