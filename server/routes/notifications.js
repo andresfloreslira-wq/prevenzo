@@ -1,10 +1,13 @@
-import { HttpError } from '../lib/http.js';
+import { HttpError, Reply } from '../lib/http.js';
 import { bool, int, list, oneOf, str } from '../lib/validate.js';
 import {
   DEFAULT_DAYS_BEFORE, dispatch, emailReady, generateForOrg, getIntegrations, publicIntegrations, setIntegration, smtpConfig, waConfig, whatsappReady,
 } from '../lib/notify.js';
 import { isEmail, sendMail } from '../lib/smtp.js';
 import { normalizePhone, sendWhatsApp } from '../lib/whatsapp.js';
+import { alertEmail, alertText } from '../lib/notify-mail.js';
+import { appUrl } from '../lib/accounts.js';
+import { decodeDataUrl, IMAGE_TYPES } from '../lib/uploads.js';
 
 // Los envíos reales se pueden reemplazar en las pruebas.
 export const senders = { email: sendMail, whatsapp: sendWhatsApp };
@@ -122,7 +125,10 @@ export default function register(router) {
     try {
       if (channel === 'email') {
         if (!cfg.smtp_host || !cfg.smtp_port || !cfg.smtp_from) throw new Error('Completa servidor, puerto y remitente.');
-        await senders.email(smtpConfig(cfg), { to: me.email, subject: title, text: body });
+        const org = ctx.db.prepare('SELECT id, name, logo_data IS NOT NULL AS has_logo FROM organizations WHERE id = ?').get(ctx.user.org_id);
+        const n = { topic: 'test', title, body, link: '' };
+        const opts = { appUrl: cfg.app_url || appUrl(), org: { id: org.id, name: org.name, hasLogo: Boolean(org.has_logo) }, now: ctx.now() };
+        await senders.email(smtpConfig(cfg), { to: me.email, subject: title, text: alertText(n, opts), html: alertEmail(n, opts) });
         return { ok: true, to: me.email };
       }
       if (!cfg.wa_token || !cfg.wa_phone_id || !cfg.wa_template) throw new Error('Completa token, identificador del número y plantilla.');
@@ -132,6 +138,14 @@ export default function register(router) {
     } catch (err) {
       throw new HttpError(502, `No se pudo enviar la prueba: ${err.message}`);
     }
+  });
+
+  // Logo de la empresa para la cabecera de los correos (los clientes de correo no muestran imágenes incrustadas).
+  router.add('GET', '/api/public/org-logo/:id', { auth: false }, (ctx) => {
+    const org = ctx.db.prepare('SELECT logo_data FROM organizations WHERE id = ?').get(ctx.params.id);
+    if (!org?.logo_data) throw new HttpError(404, 'Sin logo.');
+    const { mime, buf } = decodeDataUrl(org.logo_data, IMAGE_TYPES, 'El logo', 5 * 1024 * 1024);
+    return new Reply(200, buf, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=86400' });
   });
 
   router.add('POST', '/api/notifications/run', { perm: 'config.write' }, async (ctx) => {

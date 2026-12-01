@@ -3,7 +3,7 @@
 import { addDaysISO, diffDays, todayISO } from './rules.js';
 import { findingCode } from './queries.js';
 import { sendMail } from './smtp.js';
-import { emailLayout, textToHtml, toneFor, button as mailButton } from './mail-template.js';
+import { alertEmail, alertText } from './notify-mail.js';
 import { normalizePhone, sendWhatsApp } from './whatsapp.js';
 import { hasModule } from './modules.js';
 import { appUrl, platformMail } from './accounts.js';
@@ -168,19 +168,10 @@ export function notifyRoles(db, orgId, roles, n) {
 }
 
 // ───────────── Envío ─────────────
-function emailHtml(n, appUrl, orgName = '') {
-  const link = appUrl ? `${appUrl.replace(/\/$/, '')}/${n.link ?? ''}` : null;
-  const tone = toneFor(n.kind ?? 'aviso', `${n.title} ${n.body}`);
-  return emailLayout({
-    title: n.title, tone, org: orgName, preheader: n.body,
-    body: `${textToHtml(n.body, { tone })}${link ? mailButton(link, 'Abrir en Prevenzo') : ''}`,
-    footer: 'Aviso automático del sistema de gestión de prevención. Puedes desactivar estos correos en Configuración → Mi cuenta.',
-  });
-}
-
 export async function dispatch(db, { now = new Date(), senders = {} } = {}) {
   const send = { email: senders.email ?? sendMail, whatsapp: senders.whatsapp ?? sendWhatsApp };
-  const pending = db.prepare(`SELECT n.*, u.email, u.phone, (SELECT name FROM organizations WHERE id = n.org_id) AS org_name FROM notifications n JOIN users u ON u.id = n.user_id
+  const pending = db.prepare(`SELECT n.*, u.email, u.phone, o.name AS org_name, o.logo_data IS NOT NULL AS org_has_logo
+    FROM notifications n JOIN users u ON u.id = n.user_id JOIN organizations o ON o.id = n.org_id
     WHERE n.channel IN ('email','whatsapp') AND n.sent_at IS NULL AND n.attempts < ? ORDER BY n.id LIMIT 100`).all(MAX_ATTEMPTS);
   const result = { sent: 0, failed: 0 };
   const cfgs = new Map();
@@ -196,7 +187,8 @@ export async function dispatch(db, { now = new Date(), senders = {} } = {}) {
         const mail = mailFor(cfg);
         if (!mail) throw new Error('El correo está desactivado.');
         const url = cfg.app_url || appUrl();
-        await send.email(mail, { to: n.email, subject: n.title, text: `${n.title}\n\n${n.body}\n\n${url.replace(/\/$/, '')}/${n.link ?? ''}`, html: emailHtml(n, url, n.org_name) });
+        const org = { id: n.org_id, name: n.org_name, hasLogo: Boolean(n.org_has_logo) };
+        await send.email(mail, { to: n.email, subject: n.title, text: alertText(n, { appUrl: url, org }), html: alertEmail(n, { appUrl: url, org, now }) });
       } else {
         if (!whatsappReady(cfg)) throw new Error('WhatsApp está desactivado.');
         await send.whatsapp(waConfig(cfg), { to: n.phone, title: n.title, body: n.body });
