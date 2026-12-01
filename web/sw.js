@@ -1,10 +1,10 @@
 // Guarda la aplicación para abrirla sin señal. Los datos (/api) nunca se guardan aquí.
-const CACHE = 'prevenzo-shell-v64';
+const CACHE = 'prevenzo-shell-v65';
 const CORE = [
-  '/', '/styles.css', '/icon.svg', '/logo.svg', '/logo-horizontal.svg', '/manifest.webmanifest', '/report.js',
+  '/', '/styles.css', '/fonts/inter.woff2', '/fonts/jakarta.woff2', '/icon.svg', '/logo.svg', '/logo-horizontal.svg', '/manifest.webmanifest', '/report.js',
   '/js/app.js', '/js/api.js', '/js/forms-editor.js', '/js/img.js', '/js/map.js', '/js/offline.js', '/js/refs.js', '/js/sigpad.js', '/js/state.js', '/js/ui.js', '/js/util.js',
   '/js/views/charlas.js', '/js/views/field-ui.js', '/js/views/config.js', '/js/views/hallazgos.js', '/js/views/informes.js', '/js/views/inicio.js',
-  '/js/views/inspecciones.js', '/js/views/login.js', '/js/views/mapa.js', '/js/views/personas.js', '/js/views/shared.js',
+  '/js/views/inspecciones.js', '/js/views/login.js', '/js/views/mapa.js', '/js/views/personas.js', '/js/views/shared.js', '/js/views/turnos.js',
   '/js/views/accidentes.js', '/js/views/plataforma.js', '/js/views/iper.js', '/js/views/permisos.js', '/js/views/sgi.js', '/js/qr.js', '/js/restablecer.js', '/restablecer.html',
   '/js/views/programas.js', '/js/views/ds44.js', '/js/views/indicadores.js', '/js/ballot.js', '/js/views/form-builder.js', '/js/users-import.js', '/js/ast-guide.js', '/js/dictation.js', '/js/views/capacidad.js', '/js/views/contratos.js', '/js/views/cobros.js', '/js/views/pagos.js', '/js/views/asesor.js', '/js/views/cumplimiento.js', '/js/views/cupones.js', '/js/delete.js', '/js/onboarding.js', '/js/launcher.js', '/js/push.js', '/js/panic.js', '/js/alert-guide.js', '/js/alert-ui.js', '/js/views/alertas.js', '/alerta.html', '/js/alerta.js', '/icon-192.png', '/badge-72.png', '/js/views/emergencia.js', '/js/views/plano.js', '/js/plano-editor.js', '/js/plano-signs.js',
 ];

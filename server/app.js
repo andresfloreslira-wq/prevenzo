@@ -78,6 +78,7 @@ const MIME = {
   '.webp': 'image/webp',
   '.txt': 'text/plain; charset=utf-8',
   '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
 };
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
