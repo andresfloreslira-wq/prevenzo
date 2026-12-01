@@ -38,7 +38,7 @@ export const toneFor = (kind, subject = '') => {
 };
 
 export const button = (href, label, color = BRAND.orange) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px auto"><tr><td style="border-radius:999px;background:${color}">
-<a href="${esc(href)}" style="display:inline-block;padding:13px 28px;font:700 15px 'Segoe UI',Arial,sans-serif;color:#ffffff;text-decoration:none;border-radius:999px">${esc(label)}</a></td></tr></table>`;
+<a href="${esc(href)}" style="display:inline-block;padding:13px 28px;font:700 15px Inter,'Segoe UI',Roboto,Arial,sans-serif;color:#ffffff;text-decoration:none;border-radius:999px">${esc(label)}</a></td></tr></table>`;
 
 // Caja destacada (por ejemplo, un código de descuento o de verificación).
 export const codeBox = (code, caption = '') => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:16px 0"><tr><td align="center" style="background:#fff7ec;border:2px dashed ${BRAND.orange};border-radius:14px;padding:16px">
@@ -96,22 +96,22 @@ export function textToHtml(text, { tone = TONES.info } = {}) {
 export function emailLayout({ title, intro = '', body = '', tone = TONES.info, footer = '', preheader = '', org = '' }) {
   const app = APP();
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(title)}</title></head>
-<body style="margin:0;padding:0;background:${BRAND.bg};font-family:'Segoe UI',Arial,sans-serif;color:${BRAND.ink}" data-pz-mail="1">
+<body style="margin:0;padding:0;background:${BRAND.bg};font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;color:${BRAND.ink}" data-pz-mail="1">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(preheader || intro || title)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BRAND.bg};padding:24px 10px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background:#ffffff;border-radius:20px;overflow:hidden;box-shadow:0 6px 24px rgba(23,33,30,.08)">
 <tr><td style="background:${BRAND.green};background-image:linear-gradient(135deg,#1c5a4c 0%,#13443a 100%);padding:22px 26px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
     <td width="60" valign="middle"><a href="https://prevenzo.cl"><img src="${app}/mail-logo.png" width="52" height="52" alt="Prevenzo" style="display:block;border:0;width:52px;height:52px"></a></td>
-    <td valign="middle" style="padding-left:12px"><div style="font:800 24px/1 'Segoe UI',Arial,sans-serif;letter-spacing:.08em;color:#ffffff">PREVENZO</div>
-      <div style="font:700 13px/1.4 'Segoe UI',Arial,sans-serif;color:${BRAND.orange};margin-top:4px">Prevención que se ve.</div></td>
-    <td align="right" valign="middle"><span style="display:inline-block;background:rgba(255,255,255,.14);color:#ffffff;font:700 11px 'Segoe UI',Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase;padding:6px 10px;border-radius:999px">${tone.icon} ${esc(tone.label)}</span></td>
+    <td valign="middle" style="padding-left:12px"><div style="font:800 24px/1 Inter,'Segoe UI',Roboto,Arial,sans-serif;letter-spacing:.08em;color:#ffffff">PREVENZO</div>
+      <div style="font:700 13px/1.4 Inter,'Segoe UI',Roboto,Arial,sans-serif;color:${BRAND.orange};margin-top:4px">Prevención que se ve.</div></td>
+    <td align="right" valign="middle"><span style="display:inline-block;background:rgba(255,255,255,.14);color:#ffffff;font:700 11px Inter,'Segoe UI',Roboto,Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase;padding:6px 10px;border-radius:999px">${tone.icon} ${esc(tone.label)}</span></td>
   </tr></table></td></tr>
 <tr><td style="height:6px;line-height:6px;font-size:0;background:${tone.color}">&nbsp;</td></tr>
 <tr><td style="padding:26px 28px 6px">
   <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:${tone.soft};border-radius:14px;width:52px;height:52px;text-align:center;font-size:26px;line-height:52px">${tone.icon}</td></tr></table>
-  ${org ? `<div style="margin-top:14px;font:700 12px 'Segoe UI',Arial,sans-serif;letter-spacing:.06em;color:${BRAND.muted};text-transform:uppercase">${esc(org)}</div>` : ''}
-  <h1 style="margin:${org ? 4 : 14}px 0 6px;font:800 22px/1.3 'Segoe UI',Arial,sans-serif;color:${tone.color === TONES.info.color ? BRAND.green : tone.color}">${esc(title)}</h1>
+  ${org ? `<div style="margin-top:14px;font:700 12px Inter,'Segoe UI',Roboto,Arial,sans-serif;letter-spacing:.06em;color:${BRAND.muted};text-transform:uppercase">${esc(org)}</div>` : ''}
+  <h1 style="margin:${org ? 4 : 14}px 0 6px;font:800 22px/1.3 Inter,'Segoe UI',Roboto,Arial,sans-serif;color:${tone.color === TONES.info.color ? BRAND.green : tone.color}">${esc(title)}</h1>
   ${intro ? `<p style="margin:0 0 6px;font-size:15px;color:${BRAND.muted}">${esc(intro)}</p>` : ''}
 </td></tr>
 <tr><td style="padding:4px 28px 18px;font-size:15px;line-height:1.6">${body}</td></tr>
@@ -121,7 +121,7 @@ export function emailLayout({ title, intro = '', body = '', tone = TONES.info, f
   <a href="${app}" style="color:${BRAND.green};font-weight:700;text-decoration:none">app.prevenzo.cl</a> · <a href="https://prevenzo.cl" style="color:${BRAND.green};text-decoration:none">prevenzo.cl</a> · <a href="mailto:ventas@prevenzo.cl" style="color:${BRAND.green};text-decoration:none">ventas@prevenzo.cl</a><br>
   Correo automático de Prevenzo · un producto de AFL Solutions SpA.</td></tr>
 </table>
-<div style="font-size:11px;color:#9aa5a1;padding:14px 10px 0;font-family:'Segoe UI',Arial,sans-serif">🦺 Trabaja seguro, vuelve a casa.</div>
+<div style="font-size:11px;color:#9aa5a1;padding:14px 10px 0;font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif">🦺 Trabaja seguro, vuelve a casa.</div>
 </td></tr></table></body></html>`;
 }
 
