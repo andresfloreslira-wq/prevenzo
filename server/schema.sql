@@ -1079,3 +1079,19 @@ CREATE TABLE IF NOT EXISTS job_profiles (
   UNIQUE (org_id, name)
 );
 
+
+-- Turnos de trabajo (programación de la cuadrilla). El control diario los usa para saber quién trabaja
+-- cada día en cada obra y avisar si alguien en turno no tiene charla o AST.
+CREATE TABLE IF NOT EXISTS work_shifts (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL REFERENCES organizations(id),
+  worker_id TEXT NOT NULL REFERENCES workers(id) ON DELETE CASCADE,
+  site_id TEXT REFERENCES sites(id),
+  day TEXT NOT NULL,
+  starts_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (worker_id, starts_at)
+);
+CREATE INDEX IF NOT EXISTS idx_work_shifts_day ON work_shifts (org_id, day);

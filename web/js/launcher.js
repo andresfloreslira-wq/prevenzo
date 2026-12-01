@@ -11,6 +11,7 @@ const HELP = {
   accidentes: 'Accidentes e incidentes, investigación e índices de frecuencia y gravedad.',
   personas: 'Trabajadores y su semáforo de documentos al día.',
   epp: 'Entregas de EPP firmadas e inventario de bodega.',
+  turnos: 'Turnos de cada cuadrilla (4x4, 7x7 o desde Excel): el control diario avisa si alguien en turno no tiene charla o AST.',
   ausentismo: 'Licencias y ausencias con sus días perdidos.',
   iper: 'Peligros y riesgos de cada tarea, con sus medidas de control.',
   plano: 'Plano del lugar con riesgos, señalética y vías de evacuación para imprimir.',

@@ -26,6 +26,7 @@ const TOPICS = {
   ast_rejected: { label: 'AST rechazada', level: 'urgente', fields: [], action: 'Corrige la AST y emite una nueva antes de trabajar.' },
   ast_location: { label: 'Cambio de sector', level: 'info', fields: ['Obra'], action: 'Verifica que la AST siga siendo válida para el nuevo sector.' },
   daily_charla_missing: { label: 'Falta charla del día', level: 'alerta', fields: [], action: 'Realiza la charla de 5 minutos y regístrala con las firmas de la cuadrilla.' },
+  shift_missing_records: { label: 'Turno sin registros', level: 'alerta', fields: [], action: 'Hay personal en turno sin charla o sin AST vigente. Regulariza antes de que siga trabajando.' },
   daily_ast_missing: { label: 'Falta AST del día', level: 'alerta', fields: [], action: 'Ningún trabajo debe iniciarse sin AST vigente. Emítela antes de continuar.' },
   finding_due: { label: 'Acción por vencer', level: 'alerta', fields: ['Hallazgo', 'Obra', 'Plazo'], action: 'Ejecuta la acción correctiva y registra el cierre con evidencia antes del plazo.' },
   finding_overdue: { label: 'Acción vencida', level: 'urgente', fields: ['Hallazgo', 'Obra', 'Plazo'], action: 'La acción está fuera de plazo. Ciérrala con evidencia o informa a Prevención de Riesgos.' },

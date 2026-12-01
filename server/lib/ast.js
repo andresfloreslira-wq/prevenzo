@@ -4,6 +4,7 @@
 //
 // Una AST es un registro de `charlas` con kind = 'ast' (asistentes y firmas en charla_attendees) más su
 // detalle en `ast_records` (misma clave). Las AST antiguas sin detalle se tratan como "vigente" (formato simple).
+import { onShift } from './turnos.js';
 import { HttpError } from './http.js';
 import { docLight } from './rules.js';
 import { docApplies, requiredDocTypes } from './people.js';
@@ -424,12 +425,15 @@ export function fieldControl(db, orgId, { dateISO, siteIds, now = new Date() }) 
     const inPermit = new Map();
     for (const p of permits) for (const { worker_id: wid } of db.prepare('SELECT worker_id FROM permit_workers WHERE permit_id = ?').all(p.id)) inPermit.set(wid, p);
     const assigned = db.prepare('SELECT id FROM workers WHERE org_id = ? AND site_id = ? AND active = 1').all(orgId, s.id).map((r) => r.id);
-    const ids = [...new Set([...assigned, ...inCharla, ...astOf.keys(), ...inPermit.keys()])];
+    // Turnos del día en esta obra: quien está en turno debe tener charla y AST.
+    const shiftOf = new Map(onShift(db, orgId, s.id, dateISO).map((t) => [t.worker_id, t]));
+    const ids = [...new Set([...assigned, ...shiftOf.keys(), ...inCharla, ...astOf.keys(), ...inPermit.keys()])];
     const names = ids.length ? db.prepare(`SELECT id, full_name, job_title FROM workers WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) : [];
     const workers = names.map((w) => {
       const a = astOf.get(w.id);
       const missing = missingOf(w.id);
-      return { worker_id: w.id, full_name: w.full_name, job_title: w.job_title, assigned: assigned.includes(w.id), charla_today: inCharla.has(w.id),
+      const sh = shiftOf.get(w.id);
+      return { worker_id: w.id, full_name: w.full_name, job_title: w.job_title, assigned: assigned.includes(w.id), on_shift: Boolean(sh), shift: sh ? { starts_at: sh.starts_at, ends_at: sh.ends_at } : null, charla_today: inCharla.has(w.id),
         ast: a ? { id: a.id, status: a.status, ok: AST_OK.includes(a.status) } : null, permit: inPermit.get(w.id) ? { id: inPermit.get(w.id).id, code: inPermit.get(w.id).code } : null,
         docs_ok: missing.length === 0, docs_missing: missing };
     }).sort((a, b) => a.full_name.localeCompare(b.full_name));
@@ -441,7 +445,11 @@ export function fieldControl(db, orgId, { dateISO, siteIds, now = new Date() }) 
     for (const a of pending) alerts.push({ kind: 'auth', text: `AST no rutinaria pendiente de autorización: ${a.topic}. El trabajo no está autorizado.`, ref: a.id });
     const noAst = workers.filter((w) => (w.charla_today || w.permit) && !w.ast?.ok);
     if (applies && rule.ast && past && noAst.length && asts.length) alerts.push({ kind: 'ast_workers', text: `${noAst.length} trabajador(es) en terreno sin AST vigente o autorizada: ${noAst.slice(0, 5).map((w) => w.full_name).join(', ')}${noAst.length > 5 ? '…' : ''}.` });
-    const blockedDocs = workers.filter((w) => !w.docs_ok && (w.ast || w.permit));
+    // En turno y ya pasó su hora de inicio (más el margen hasta la hora de corte): sin charla o sin AST vigente.
+    const started = (w) => w.shift && (!isToday || now.toISOString() >= w.shift.starts_at);
+    const shiftGap = workers.filter((w) => w.on_shift && started(w) && ((rule.charla && !w.charla_today) || (rule.ast && !w.ast?.ok)));
+    if (applies && past && shiftGap.length) alerts.push({ kind: 'turno', text: `${shiftGap.length} trabajador(es) en turno sin charla o sin AST vigente: ${shiftGap.slice(0, 5).map((w) => w.full_name).join(', ')}${shiftGap.length > 5 ? '…' : ''}.` });
+    const blockedDocs = workers.filter((w) => !w.docs_ok && (w.ast || w.permit || w.on_shift));
     for (const w of blockedDocs) alerts.push({ kind: 'docs', text: `${w.full_name} trabaja hoy sin la documentación al día: ${w.docs_missing.join(', ')}.` });
     for (const p of permits) if (p.status === 'aprobado' && p.ends_at < now.toISOString()) alerts.push({ kind: 'permit', text: `Permiso ${p.code} vencido sin cerrar.`, ref: p.id });
     const ok = !alerts.length;
@@ -471,11 +479,11 @@ export function dailyFieldChecks(db, now = new Date()) {
       if (!s.cutoff_passed || !s.rule.applies) continue;
       const people = fieldRecipients(db, orgId, s.site_id);
       for (const a of s.alerts) {
-        if (!['charla', 'ast', 'auth'].includes(a.kind)) continue;
-        const topic = { charla: 'daily_charla_missing', ast: 'daily_ast_missing', auth: 'ast_pending_auth_cutoff' }[a.kind];
+        if (!['charla', 'ast', 'auth', 'turno'].includes(a.kind)) continue;
+        const topic = { charla: 'daily_charla_missing', ast: 'daily_ast_missing', auth: 'ast_pending_auth_cutoff', turno: 'shift_missing_records' }[a.kind];
         alerts += notifyUsers(db, orgId, people, {
           topic, refId: a.ref ?? s.site_id, refKey: dateISO, link: `#/charlas?tab=panel&site=${s.site_id}`,
-          title: a.kind === 'charla' ? `Falta la charla de 5 minutos: ${s.site_name}` : a.kind === 'ast' ? `Falta la AST/ART del día: ${s.site_name}` : `AST sin autorizar: ${s.site_name}`,
+          title: a.kind === 'charla' ? `Falta la charla de 5 minutos: ${s.site_name}` : a.kind === 'ast' ? `Falta la AST/ART del día: ${s.site_name}` : a.kind === 'turno' ? `Personal en turno sin charla o AST: ${s.site_name}` : `AST sin autorizar: ${s.site_name}`,
           body: a.text,
         });
       }

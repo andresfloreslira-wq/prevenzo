@@ -55,6 +55,7 @@ const ROUTES = {
   bodega: { label: 'Bodega EPP y ropa', icon: '📦', perms: ['bodega.read'], view: { render: async (el) => (await import('./views/bodega.js')).render(el) } },
   // Ruta antigua: los enlaces #/epp abren la bodega.
   epp: { label: 'Bodega EPP y ropa', icon: '📦', perms: ['bodega.read'], view: { render: async (el) => (await import('./views/bodega.js')).render(el) } },
+  turnos: { label: 'Turnos', icon: '🕗', perms: ['people.read'], view: { render: async (el) => (await import('./views/turnos.js')).render(el) } },
   ausentismo: { label: 'Ausentismo', icon: '📅', perms: ['people.read'], module: 'accidentes', view: ausentismo },
   sgi: { label: 'Gestión ISO', icon: '🏅', perms: ['sgi.read', 'sgi.participate'], module: 'sgi', view: sgi },
   ds44: { label: 'DS 44 y Comité', icon: '🤝', perms: ['committee.manage', 'programs.read', 'sgi.read'], module: 'ds44', view: ds44 },
@@ -69,7 +70,7 @@ const SITE_KEY = 'hseq.site';
 const MENU = [
   { items: ['plataforma', 'contratos', 'cobros', 'capacidad', 'inicio', 'clientes'] },
   { key: 'terreno', label: 'Terreno', icon: '📋', color: '#f28c28', items: ['hallazgos', 'charlas', 'inspecciones', 'accidentes'] },
-  { key: 'personas', label: 'Personas', icon: '👷', color: '#3d8bfd', items: ['personas', 'bodega', 'ausentismo'] },
+  { key: 'personas', label: 'Personas', icon: '👷', color: '#3d8bfd', items: ['personas', 'turnos', 'bodega', 'ausentismo'] },
   { key: 'riesgos', label: 'Riesgos y emergencias', icon: '⚠️', color: '#e5484d', items: ['alertas', 'iper', 'plano', 'emergencia', 'mapa'] },
   { key: 'cumplimiento', label: 'Cumplimiento legal', icon: '⚖️', color: '#9b6dff', items: ['legal', 'ds44', 'karin', 'protocolos', 'sgi'] },
   { key: 'reportes', label: 'Reportes', icon: '📊', color: '#2fbf8f', items: ['indicadores', 'informes'] },

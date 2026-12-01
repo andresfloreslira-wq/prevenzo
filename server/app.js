@@ -50,6 +50,7 @@ import registerBodega from './routes/bodega.js';
 import registerLoginBanners from './routes/login-banners.js';
 import registerCargos from './routes/cargos.js';
 import registerIntegrations from './routes/integrations.js';
+import registerTurnos from './routes/turnos.js';
 import { requestEnded, requestStarted } from './lib/capacity.js';
 
 const SITE_ORIGINS = (process.env.HSEQ_SITE_ORIGINS ?? 'https://prevenzo.cl,https://www.prevenzo.cl').split(',').map((o) => o.trim()).filter(Boolean);
@@ -83,7 +84,7 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export function createApp({ db, dataDir, webDir, now = () => new Date() }) {
   const router = createRouter();
-  for (const register of [registerAuth, registerDashboard, registerFindings, registerPeople, registerCharlas, registerInspections, registerReports, registerAdmin, registerFiles, registerRiskmap, registerAccidents, registerNotifications, registerPlatform, registerIper, registerPermits, registerForms, registerSgi, registerPrograms, registerCommittee, registerKpi, registerFormCustom, registerTiles, registerSite, registerCapacity, registerContracts, registerBilling, registerAdvisor, registerSignup, registerCompliance, registerCoupons, registerTrash, registerTrial, registerEmergency, registerRiskplan, registerPush, registerAlerts, registerLoginBanners, registerCargos, registerBodega, registerIntegrations]) {
+  for (const register of [registerAuth, registerDashboard, registerFindings, registerPeople, registerCharlas, registerInspections, registerReports, registerAdmin, registerFiles, registerRiskmap, registerAccidents, registerNotifications, registerPlatform, registerIper, registerPermits, registerForms, registerSgi, registerPrograms, registerCommittee, registerKpi, registerFormCustom, registerTiles, registerSite, registerCapacity, registerContracts, registerBilling, registerAdvisor, registerSignup, registerCompliance, registerCoupons, registerTrash, registerTrial, registerEmergency, registerRiskplan, registerPush, registerAlerts, registerLoginBanners, registerCargos, registerBodega, registerIntegrations, registerTurnos]) {
     register(router);
   }
   const webRoot = path.resolve(webDir);
