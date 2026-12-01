@@ -5,6 +5,8 @@ export const state = {
   perms: [],
   modules: [],
   platform: false,
+  viewAs: null,
+  canViewAs: false,
   sites: [],
   users: [],
   areas: [],
@@ -22,6 +24,8 @@ export function resetState() {
   state.perms = [];
   state.modules = [];
   state.platform = false;
+  state.viewAs = null;
+  state.canViewAs = false;
   state.sites = [];
   state.users = [];
   state.areas = [];

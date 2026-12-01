@@ -3,6 +3,7 @@ import { DUMMY_HASH, createRateLimiter, hashPassword, newToken, sha256, verifyPa
 import { email as emailField, password as passwordField, str } from '../lib/validate.js';
 import { effectivePerms } from '../lib/rules.js';
 import { orgModules } from '../lib/modules.js';
+import { getCargo, listCargos } from '../lib/cargos.js';
 import { appUrl, createLink, findLink, queueMail, resetEmail, platformMail } from '../lib/accounts.js';
 import { newRecoveryCodes, newSecret, normRecovery, otpauthUri, verifyCode } from '../lib/totp.js';
 
@@ -154,7 +155,30 @@ export default function register(router) {
       permissions: effectivePerms(ctx.user),
       modules: orgModules(org),
       platform: ctx.user.platform,
+      view_as: ctx.user.viewAs ?? null,
+      can_view_as: (ctx.user.real?.perms ?? ctx.user.perms ?? []).includes('users.admin') && !org.is_platform,
     };
+  });
+
+  // ── Ver perfil como: el administrador revisa la app con los permisos de otro cargo (solo consulta) ──
+  const realAdmin = (ctx) => {
+    if (!(ctx.user.real?.perms ?? ctx.user.perms ?? []).includes('users.admin')) throw new HttpError(403, 'Solo el administrador puede ver Prevenzo como otro perfil.');
+  };
+  router.add('GET', '/api/me/view-as', {}, (ctx) => {
+    realAdmin(ctx);
+    const cargos = listCargos(ctx.db, ctx.user.org_id).map((c) => ({ id: c.id, name: c.name, description: c.description, base_role: c.base_role, users_count: c.users_count, perms_count: c.perms.length }));
+    return { current: ctx.user.viewAs ?? null, own_cargo_id: ctx.user.cargo_id ?? null, cargos };
+  });
+  router.add('POST', '/api/me/view-as', {}, (ctx) => {
+    realAdmin(ctx);
+    const cargo = getCargo(ctx.db, ctx.user.org_id, ctx.body.cargo_id);
+    const value = cargo.id === ctx.user.cargo_id ? null : cargo.id;
+    ctx.db.prepare('UPDATE sessions SET view_as_cargo_id = ? WHERE token_hash = ?').run(value, ctx.user.tokenHash);
+    return { ok: true, view_as: value ? { cargo_id: cargo.id, name: cargo.name, base_role: cargo.base_role } : null };
+  });
+  router.add('DELETE', '/api/me/view-as', {}, (ctx) => {
+    ctx.db.prepare('UPDATE sessions SET view_as_cargo_id = NULL WHERE token_hash = ?').run(ctx.user.tokenHash);
+    return { ok: true, view_as: null };
   });
 
   router.add('POST', '/api/auth/password', {}, (ctx) => {

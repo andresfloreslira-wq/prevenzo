@@ -23,6 +23,8 @@ export function openDb(file) {
 
 // Columnas agregadas después de la primera versión: se suman a bases ya creadas sin perder datos.
 const ADDED_COLUMNS = [
+  // «Ver perfil como»: cargo que el administrador está previsualizando en esta sesión (solo consulta).
+  ['sessions', 'view_as_cargo_id', 'TEXT'],
   ['sites', 'lat', 'REAL'],
   ['sites', 'lon', 'REAL'],
   ['finding_media', 'lat', 'REAL'],

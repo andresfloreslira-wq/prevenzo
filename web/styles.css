@@ -1095,3 +1095,10 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--accent);width:16px
   table[data-cards="1"] tr{border-radius:16px;box-shadow:var(--sh-1);border-color:var(--line)}
 }
 @media (prefers-reduced-motion:reduce){.lg,.btn,tbody tr{transition:none}.lg:hover{transform:none}}
+
+/* Ver perfil como */
+.viewas-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#3b2a6b;color:#fff;border-radius:12px;padding:10px 14px;margin-bottom:12px}
+.viewas-bar b{color:#fff}
+.viewas-actions{display:flex;gap:8px;flex-wrap:wrap}
+.viewas-bar .btn{border-color:rgba(255,255,255,.5)}
+.userchip .viewas-open{align-self:flex-start;font-weight:600}

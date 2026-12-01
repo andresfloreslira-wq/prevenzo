@@ -185,10 +185,13 @@ function renderShell() {
         <button class="bell" id="bell" type="button" aria-label="Avisos"><span aria-hidden="true">🔔</span><span class="bell-l">Avisos</span><b id="bell-n" hidden></b></button>
         <div class="userchip">
           <a href="#/usuario" title="Ver mi perfil" style="color:inherit;text-decoration:none"><b>${state.me.full_name}</b> <span aria-hidden="true">👤</span><br>${state.me.email}</a>
+          ${state.canViewAs ? html`<button class="linkbtn viewas-open" id="viewas-open" type="button">👁 Ver perfil como…</button>` : ''}
           <span class="links"><a class="linkbtn" href="/manuales/${state.platform ? 'superadmin' : 'usuario'}.html" target="_blank" rel="noopener">📘 Manual</a> · <button class="linkbtn" id="logout" type="button">Cerrar sesión</button></span>
         </div>
       </aside>
       <main class="main" id="main" tabindex="-1">
+        ${state.viewAs ? html`<div class="viewas-bar" role="status"><span>👁 Estás viendo Prevenzo como <b>${state.viewAs.name}</b>. Es solo de consulta: no se puede registrar ni modificar.</span>
+          <span class="viewas-actions"><button class="btn small" id="viewas-change" type="button">Cambiar perfil</button><button class="btn small primary" id="viewas-exit" type="button">Volver a mi perfil</button></span></div>` : ''}
         <div id="banner"></div>
         <div id="view"></div>
       </main>
@@ -212,9 +215,43 @@ function renderShell() {
     route();
   });
   $('#logout').addEventListener('click', logout);
+  $('#viewas-open')?.addEventListener('click', openViewAs);
+  $('#viewas-change')?.addEventListener('click', openViewAs);
+  $('#viewas-exit')?.addEventListener('click', () => setViewAs(null));
   $('#bell').addEventListener('click', openNotifications);
   renderBanner();
   refreshBell();
+}
+
+// ───────────── Ver perfil como (el administrador revisa la app con los permisos de otro cargo) ─────────────
+const ROLE_LABEL = { admin_org: 'Administrador', prevencionista: 'Prevencionista', supervisor: 'Supervisor', gerencia: 'Gerencia', mandante: 'Cliente externo' };
+async function openViewAs() {
+  let data;
+  try { data = await api.get('/api/me/view-as'); } catch (err) { toast(err.message, 'err'); return; }
+  const current = data.current?.cargo_id ?? data.own_cargo_id;
+  const drawer = openDrawer(html`<button class="btn small close" type="button" data-close>Cerrar</button><h3>Ver perfil como</h3>
+    <p class="muted">Revisa Prevenzo tal como lo ve cada cargo: el menú, las pantallas y los botones según sus permisos. Mientras tanto la sesión queda en solo consulta y sigues siendo tú.</p>
+    <div class="list viewas-list">${data.cargos.map((c) => html`<button class="item ${c.id === current ? 'unread' : ''}" type="button" data-cargo="${c.id}">
+      <span><span class="t">${c.name}${c.id === data.own_cargo_id ? ' · tu perfil' : ''}${c.id === current ? ' ✓' : ''}</span><br>
+      <span class="m">${ROLE_LABEL[c.base_role] ?? c.base_role} · ${c.perms_count} permiso(s) · ${c.users_count} usuario(s)</span>
+      ${c.description ? html`<br><span class="m">${c.description}</span>` : ''}
+      ${c.base_role === 'mandante' ? html`<br><span class="m">Un cliente externo solo ve las obras que se le asignan; como tú no tienes obras de mandante, verás sus pantallas vacías.</span>` : ''}</span></button>`)}</div>`);
+  drawer.querySelector('.viewas-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cargo]'); if (!b) return;
+    closeDrawer();
+    setViewAs(b.dataset.cargo === data.own_cargo_id ? null : b.dataset.cargo);
+  });
+}
+
+async function setViewAs(cargoId) {
+  try {
+    if (cargoId) await api.post('/api/me/view-as', { cargo_id: cargoId });
+    else await api.del('/api/me/view-as');
+  } catch (err) { toast(err.message, 'err'); return; }
+  clearCache();
+  history.replaceState(null, '', '#/inicio');
+  await start();
+  toast(state.viewAs ? `Viendo como ${state.viewAs.name}` : 'Volviste a tu perfil');
 }
 
 // ───────────── Avisos (campana) ─────────────
@@ -336,6 +373,8 @@ async function start() {
     state.perms = me.permissions;
     state.modules = me.modules ?? [];
     state.platform = Boolean(me.platform);
+    state.viewAs = me.view_as ?? null;
+    state.canViewAs = Boolean(me.can_view_as);
     if (state.me.must_change) {
       clearCache();
       login.renderMustChange($('#root'), state.me, start, logout);

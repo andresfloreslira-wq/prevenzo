@@ -7,7 +7,7 @@ import path from 'node:path';
 import { HttpError, MAX_ANON_JSON_BYTES, MAX_JSON_BYTES, Reply, parseCookies, readJson, readRaw, send } from './lib/http.js';
 import { createRouter } from './lib/router.js';
 import { can, todayISO } from './lib/rules.js';
-import { cargoPermsOf } from './lib/cargos.js';
+import { BASE_ROLES, cargoPermsOf } from './lib/cargos.js';
 import { sha256 } from './lib/security.js';
 import { MODULES, hasModule } from './lib/modules.js';
 import registerAuth from './routes/auth.js';
@@ -97,15 +97,28 @@ export function createApp({ db, dataDir, webDir, now = () => new Date() }) {
     const user = db
       .prepare(`SELECT u.id, u.org_id, u.email, u.full_name, u.role, u.must_change_password, o.modules AS org_modules, o.billing_status, o.trial_status,
                        u.cargo_id, jp.name AS cargo_name, CASE WHEN jp.std_perms = 1 THEN NULL ELSE jp.perms_json END AS cargo_perms,
-                       EXISTS (SELECT 1 FROM platform_admins p WHERE p.user_id = u.id) AS platform
+                       EXISTS (SELECT 1 FROM platform_admins p WHERE p.user_id = u.id) AS platform,
+                       va.id AS va_id, va.name AS va_name, va.base_role AS va_role, CASE WHEN va.std_perms = 1 THEN NULL ELSE va.perms_json END AS va_perms
                 FROM sessions s JOIN users u ON u.id = s.user_id JOIN organizations o ON o.id = u.org_id
                 LEFT JOIN job_profiles jp ON jp.id = u.cargo_id AND jp.org_id = u.org_id
+                LEFT JOIN job_profiles va ON va.id = s.view_as_cargo_id AND va.org_id = u.org_id
                 WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1 AND o.active = 1`)
       .get(tokenHash, now().toISOString());
     if (!user) return null;
     // Permisos efectivos: los del cargo asignado (perfil de acceso de la empresa) o los del rol base.
-    const { cargo_perms: cargoPerms, ...rest } = user;
-    return { ...rest, platform: Boolean(user.platform), tokenHash, perms: cargoPermsOf(cargoPerms, user.role) };
+    const { cargo_perms: cargoPerms, va_id: vaId, va_name: vaName, va_role: vaRole, va_perms: vaPerms, ...rest } = user;
+    const perms = cargoPermsOf(cargoPerms, user.role);
+    const out = { ...rest, platform: Boolean(user.platform), tokenHash, perms };
+    // «Ver perfil como»: el administrador navega con los permisos y el tipo de cuenta de otro cargo.
+    // Sigue siendo él mismo (sus datos, su firma) y la sesión queda en solo consulta (ver handleApi).
+    if (vaId && perms.includes('users.admin')) {
+      const role = BASE_ROLES[vaRole] ? vaRole : 'supervisor';
+      out.viewAs = { cargo_id: vaId, name: vaName, base_role: role };
+      out.real = { role: user.role, perms };
+      out.role = role;
+      out.perms = cargoPermsOf(vaPerms, role);
+    }
+    return out;
   }
 
   async function handleApi(req, res, url) {
@@ -134,6 +147,12 @@ export function createApp({ db, dataDir, webDir, now = () => new Date() }) {
     if (WRITE_METHODS.has(req.method)) {
       // Defensa CSRF adicional a SameSite: un formulario de otro sitio no puede añadir esta cabecera.
       if (req.headers['x-requested-with'] !== 'hseq') throw new HttpError(403, 'Solicitud no permitida.');
+    }
+    // «Ver perfil como»: solo consulta. Se puede volver al perfil propio, cerrar sesión y usar el botón de emergencia.
+    if (ctx.user?.viewAs && WRITE_METHODS.has(req.method)) {
+      const p = url.pathname;
+      const free = p === '/api/me/view-as' || p === '/api/auth/logout' || /^\/api\/(alerts|push)(\/|$)/.test(p);
+      if (!free) throw new HttpError(403, `Estás viendo Prevenzo como «${ctx.user.viewAs.name}»: es solo de consulta. Vuelve a tu perfil para registrar o modificar.`);
     }
     // Emergencias: el botón de pánico y su seguimiento funcionan siempre, aunque la cuenta esté en solo lectura o suspendida.
     const emergencyPath = /^\/api\/(alerts|push)(\/|$)/.test(url.pathname) && ctx.user?.org_id && emergencyOpen(ctx.db, ctx.user.org_id);
