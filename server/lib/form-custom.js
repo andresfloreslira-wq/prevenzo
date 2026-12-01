@@ -133,4 +133,16 @@ export function cleanPermitDocRules(db, orgId, b) {
   if (b.all === true) return { all: true };
   return { general_docs: [...new Set((Array.isArray(b.general_docs) ? b.general_docs : []).filter((d) => names.has(d)))] };
 }
+// Checklists que la cuadrilla debe tener hechos el mismo día y en la misma obra antes de solicitar un permiso
+// (p. ej. herramientas, EPP y camión). Por defecto ninguno.
+export function permitChecklistRules(db, orgId) {
+  const ids = load(db, orgId, 'permit_rules').checklists?.template_ids ?? [];
+  const names = new Map(db.prepare('SELECT id, name FROM templates WHERE org_id = ?').all(orgId).map((t) => [t.id, t.name]));
+  return { templates: ids.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id) })) };
+}
+export function cleanPermitChecklistRules(db, orgId, b) {
+  const valid = new Set(db.prepare('SELECT id FROM templates WHERE org_id = ?').all(orgId).map((t) => t.id));
+  const ids = [...new Set((Array.isArray(b.template_ids) ? b.template_ids : []).map(String).filter((id) => valid.has(id)))].slice(0, 20);
+  return ids.length ? { template_ids: ids } : null;
+}
 export const newPermitKey = (name) => `x_${slug(name).slice(0, 30)}`;

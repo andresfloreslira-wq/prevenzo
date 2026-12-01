@@ -9,7 +9,7 @@ import { hasModule } from '../lib/modules.js';
 import { REGISTERS, REGISTER_KEYS, CUSTOM_TYPES } from '../lib/sgi-registers.js';
 import { PROGRAMS } from '../lib/programs.js';
 import { PERMIT_TYPES } from '../lib/permits.js';
-import { cleanPermitCustom, cleanPermitDocRules, cleanRegisterCustom, newPermitKey, permitDocRules, permitTypesFor, registerCustoms, saveCustom } from '../lib/form-custom.js';
+import { cleanPermitChecklistRules, cleanPermitCustom, cleanPermitDocRules, permitChecklistRules, cleanRegisterCustom, newPermitKey, permitDocRules, permitTypesFor, registerCustoms, saveCustom } from '../lib/form-custom.js';
 import { astTemplate, charlaTopics, cleanAstTemplate, cleanCharlaTopics, saveAstTemplate } from '../lib/ast.js';
 import { ACTIVITIES } from '../lib/ast-library.js';
 import { GUIDE_LIST } from '../lib/ast-guide.js';
@@ -57,6 +57,7 @@ export default function register(router) {
     return {
       templates, cargos, permits, registers, field_types: CUSTOM_TYPES, doc_types: docTypes,
       permit_doc_rules: permits ? permitDocRules(ctx.db, ctx.user.org_id) : null,
+      permit_checklist_rules: permits ? permitChecklistRules(ctx.db, ctx.user.org_id) : null,
       ast_template: astTemplate(ctx.db, ctx.user.org_id), ast_guides: GUIDE_LIST,
       ast_activities: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, name: a.name })),
       charla_topics: charlaTopics(ctx.db, ctx.user.org_id),
@@ -178,6 +179,12 @@ export default function register(router) {
   router.add('PUT', '/api/form-custom/permit-docs', { ...P, module: 'permisos' }, (ctx) => {
     saveCustom(ctx.db, ctx.user.org_id, 'permit_rules', 'docs', cleanPermitDocRules(ctx.db, ctx.user.org_id, ctx.body), ctx.user.id, ctx.now().toISOString());
     return { ok: true, rules: permitDocRules(ctx.db, ctx.user.org_id) };
+  });
+
+  // Checklists del día que deben estar hechos antes de solicitar cualquier permiso.
+  router.add('PUT', '/api/form-custom/permit-checklists', { ...P, module: 'permisos' }, (ctx) => {
+    saveCustom(ctx.db, ctx.user.org_id, 'permit_rules', 'checklists', cleanPermitChecklistRules(ctx.db, ctx.user.org_id, ctx.body), ctx.user.id, ctx.now().toISOString());
+    return { ok: true, rules: permitChecklistRules(ctx.db, ctx.user.org_id) };
   });
 
   // ── Plantilla de la AST/ART (campos exigidos, pasos por defecto, EPP y biblioteca propia de peligros)

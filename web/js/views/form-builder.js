@@ -64,6 +64,8 @@ function paint() {
       <p class="m hint">Formato de entrega de EPP por trabajador, con la firma de cada entrega.</p></section>
     ${data.permit_doc_rules ? html`<section class="panel" style="margin-top:16px"><div class="top" style="margin:0 0 8px"><h2 style="margin:0">📄 Documentos exigidos para cualquier permiso</h2><button class="btn small" type="button" data-pdocs>Editar</button></div>
       <p class="hint">Sin estos documentos al día, prevención no puede aprobar el permiso: ${data.permit_doc_rules.all ? 'todos los documentos obligatorios' : data.permit_doc_rules.general_docs.join(', ') || 'ninguno'}. Además se exigen los propios de cada tipo de permiso.</p></section>` : ''}
+    ${data.permit_checklist_rules ? html`<section class="panel" style="margin-top:16px"><div class="top" style="margin:0 0 8px"><h2 style="margin:0">✅ Checklists exigidos antes de pedir un permiso</h2><button class="btn small" type="button" data-pchk>Editar</button></div>
+      <p class="hint">${data.permit_checklist_rules.templates.length ? html`Para solicitar un permiso, hoy y en la misma obra deben estar hechos: <b>${data.permit_checklist_rules.templates.map((t) => t.name).join(' · ')}</b>, además de la AST y la charla de 5 minutos.` : 'Ninguno: basta con la AST y la charla de 5 minutos del día.'}</p></section>` : ''}
     <section class="panel" style="margin-top:16px"><h2>📋 Registros</h2><p class="hint">Agrega opciones a las listas, cambia el nombre de los campos, oculta los que no uses o crea campos propios. Se aplica en la pantalla, en el Excel y en la carga de planillas.</p>
       ${Object.entries(groups).map(([g, list]) => html`<h4>${g}</h4><div class="fb-regs">${list.map((r) => html`<button class="fb-reg" type="button" data-reg="${r.key}"><span>${r.label}</span>${r.custom ? html`<span class="pill info">personalizado</span>` : ''}</button>`)}</div>`)}
     </section>`);
@@ -95,6 +97,7 @@ function paint() {
     if (e.target.closest('[data-ast-tpl]')) return openAstTemplate();
     if (e.target.closest('[data-topics]')) return openTopics();
     if (e.target.closest('[data-pdocs]')) return openPermitDocs();
+    if (e.target.closest('[data-pchk]')) return openPermitChecklists();
     const slot = (opts) => openFormatSlot({ ...opts, forms: data.forms ?? [], templates: data.templates.filter((t) => !t.archived), onChange: reload });
     const ft = e.target.closest('[data-fmt-tpl]'); if (ft) { const t = data.templates.find((x) => x.id === ft.dataset.fmtTpl); return slot({ kind: 'inspeccion', title: t.name, templateId: t.id }); }
     const fp = e.target.closest('[data-fmt-permit]'); if (fp) { const p = data.permits.find((x) => x.key === fp.dataset.fmtPermit); return slot({ kind: 'permiso', title: p.name, permitType: p.key }); }
@@ -279,6 +282,19 @@ function openPermit(p) {
     } catch (err) { $('#pf-err', drawer).textContent = err.message; }
   });
   $('[data-reset]', drawer)?.addEventListener('click', async () => { if (await ask('Se reemplazarán tus cambios por las verificaciones originales.', { title: '¿Volver a las verificaciones originales de Prevenzo?', confirmLabel: 'Restablecer', danger: true })) await api.put(`/api/form-custom/permits/${p.key}`, { reset: true }).then(() => { closeDrawer(); reload(); }).catch(showError); });
+}
+
+function openPermitChecklists() {
+  const sel = new Set(data.permit_checklist_rules.templates.map((t) => t.id));
+  const drawer = openDrawer(html`${closeButton}<h3>Checklists exigidos antes de pedir un permiso</h3>
+    <p class="hint">Quien solicita el permiso (o alguien de la cuadrilla con usuario) debe haber hecho estos checklists hoy en la misma obra. Si falta alguno, Prevenzo no deja solicitar el permiso y dice cuál falta.</p>
+    <form class="form" id="pc"><div style="display:flex;flex-direction:column;gap:4px">${data.templates.map((t) => html`<label class="chk"><input type="checkbox" class="pc-t" value="${t.id}" ${sel.has(t.id) ? 'checked' : ''}> ${t.name}</label>`)}</div>
+      <p class="form-error" id="pc-err" role="alert"></p>
+      <div class="actions"><button class="btn primary" type="submit">Guardar</button></div></form>`);
+  $('#pc', drawer).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await api.put('/api/form-custom/permit-checklists', { template_ids: $$('.pc-t:checked', drawer).map((i) => i.value) }); toast('Guardado.'); closeDrawer(); reload(); } catch (err) { $('#pc-err', drawer).textContent = err.message; }
+  });
 }
 
 function openPermitDocs() {

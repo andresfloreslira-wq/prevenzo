@@ -302,6 +302,24 @@ export function permitPrereqs(db, orgId, { siteId, dateISO, workerIds = [], astI
   return { ok: !lines.length, lines, asts: asts.map((a) => ({ id: a.id, topic: a.topic, status: a.status })), charlas, ast_worker_ids: [...astWorkers], charla_worker_ids: [...charlaWorkers] };
 }
 
+// Checklists exigidos antes de solicitar un permiso: hechos (realizados) ese día en esa obra por quien solicita o
+// por un usuario vinculado a alguno de los ejecutantes. Si ningún ejecutante tiene usuario, vale el de cualquiera.
+export function permitChecklistPrereqs(db, orgId, { siteId, dateISO, requesterId, workerIds = [], templates = [] }) {
+  if (!templates.length) return { ok: true, lines: [], done: [] };
+  const linked = workerIds.length ? db.prepare(`SELECT id FROM users WHERE org_id = ? AND active = 1 AND worker_id IN (${workerIds.map(() => '?').join(',')})`).all(orgId, ...workerIds).map((u) => u.id) : [];
+  const who = [...new Set([requesterId, ...linked].filter(Boolean))];
+  const anyone = !linked.length && !requesterId;
+  const lines = []; const done = [];
+  for (const t of templates) {
+    const row = db.prepare(`SELECT i.id, u.full_name FROM inspections i JOIN users u ON u.id = i.inspector_id
+      WHERE i.org_id = ? AND i.site_id = ? AND i.template_id = ? AND i.status = 'realizada' AND date(i.performed_at, 'localtime') = ?
+      ${anyone || !who.length ? '' : `AND i.inspector_id IN (${who.map(() => '?').join(',')})`} ORDER BY i.performed_at DESC LIMIT 1`)
+      .get(orgId, siteId, t.id, dateISO, ...(anyone || !who.length ? [] : who));
+    if (row) done.push({ template: t.name, by: row.full_name, id: row.id }); else lines.push(`Falta el checklist de hoy: ${t.name}`);
+  }
+  return { ok: !lines.length, lines, done };
+}
+
 // ───────────── Estado de un trabajador en un día ─────────────
 // Documentos obligatorios del trabajador: los vencidos o faltantes (rojo) y los por vencer (amarillo).
 export function workerDocs(db, orgId, workerId, today) {
