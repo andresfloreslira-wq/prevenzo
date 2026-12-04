@@ -11,7 +11,7 @@ import { formatRut } from '../lib/rut.js';
 import { scopeClause } from '../lib/queries.js';
 import { can } from '../lib/rules.js';
 import { astTemplate, loadAstRecord } from '../lib/ast.js';
-import { GUIDES, guideDocData, guideOf, guideSample } from '../lib/ast-guide.js';
+import { GUIDES, guideDocData, guideFromFullAst, guideOf, guideSample } from '../lib/ast-guide.js';
 import { permitTypesFor } from '../lib/form-custom.js';
 import { aiEnabled, askClaude } from '../lib/sgi-ai.js';
 import { extraDocData } from '../lib/form-fields.js';
@@ -225,9 +225,18 @@ function charlaData(ctx, charlaId, form) {
     if (ast.authorized_by_name) fields.responsable = ast.authorized_by_name;
   }
   // AST guiada: lo marcado en terreno se marca igual en el Word (casillas, medidas, verificación, pasos y firmas).
-  const guideDef = ast?.guide ? GUIDES[ast.guide.key] : null;
+  // Una AST hecha con el «formato completo» en una empresa cuyo Word es el de la guía se traduce a la guía: si no, los
+  // pasos caían en «Qué se corrigió», la dirección quedaba con el nombre de la obra y no se marcaba ninguna casilla.
   const hour = (iso) => (iso ? new Date(iso).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false }) : null);
-  const guide = guideDef ? guideDocData(guideDef, ast, {
+  const orgGuide = ast && !ast.guide ? guideFor(ctx, ctx.user.org_id, form) : null;
+  const astForDoc = orgGuide ? {
+    ...ast,
+    guide: guideFromFullAst(orgGuide, ast, { topic: c.topic, hour: Number(hour(c.performed_at)?.slice(0, 2) ?? 12) }),
+    // guideDocData salta el primer paso (en la guía es el resumen de riesgos); aquí todos los pasos son de la tarea.
+    steps: [{ text: '', rows: [] }, ...ast.steps],
+  } : ast;
+  const guideDef = astForDoc?.guide ? GUIDES[astForDoc.guide.key] : null;
+  const guide = guideDef ? guideDocData(guideDef, astForDoc, {
     emitter: c.conducted_by_name, signature: c.relator_signature, date: fields.fecha, start: hour(c.performed_at), end: hour(ast.closed_at),
     authorizer: ast.authorized_by_name ? {
       name: ast.authorized_by_name, signature: ast.auth_signature, time: hour(ast.authorized_at), note: ast.auth_note,
