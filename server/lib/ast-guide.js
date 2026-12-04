@@ -351,3 +351,42 @@ export function guideSample(guide) {
   }, { emitter: '«Supervisor»' });
   return { ...built.ast, guide: built.guide };
 }
+
+// ───────────── AST hecha con el «formato completo» en una empresa con guía ─────────────
+// El Word de la empresa (p. ej. F020) se arma por secciones; sin esto, la secuencia de pasos terminaba en «Qué se
+// corrigió» y la dirección quedaba con el nombre de la obra. Aquí la AST completa se traduce a la forma de la guía:
+// dirección, OT/poste/patente, turno, riesgos marcados por palabra clave, pasos en la sección de pasos y EPP.
+const RISK_WORDS = [
+  ['electrico', /el[eé]ctric|energiz|tensi[oó]n|electrocu/], ['arco', /arco|fusible|tablero/], ['altura', /altura|ca[ií]da de distinto|canastillo|escala|andamio|arn[eé]s/],
+  ['volcamiento', /volcamiento|hidroelevador|gr[uú]a/], ['atropello', /atropell|veh[ií]cul|tr[aá]nsito/], ['caida_objetos', /ca[ií]da de objeto|objetos/],
+  ['cortes', /corte|golpe|herramienta/], ['particulas', /part[ií]cula|esmeril/], ['soldadura', /soldad|incendio/], ['excavacion', /excava|zanja|derrumbe/],
+  ['sobreesfuerzo', /sobreesfuerzo|carga manual|levant/], ['uv', /\buv\b|radiaci[oó]n|calor|fr[ií]o/], ['agresion', /agresi|perro|tercero/], ['fatiga', /fatiga|somnolen|sue[nñ]o/],
+];
+const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+export function guideFromFullAst(guide, ast, { topic = '', hour = null } = {}) {
+  const extra = ast.extra ?? {};
+  const extraBy = (re) => Object.entries(extra).find(([k]) => re.test(norm(k)))?.[1] ?? '';
+  const fields = guide.fields.map((f) => ({
+    k: f.k, label: f.label,
+    value: text(f.k === 'ot' ? extraBy(/(^|_)ot(_|$)|folio|orden/) : f.k === 'poste' ? extraBy(/poste|luminaria/) : f.k === 'patente' ? extraBy(/patente|vehiculo|camion/) : '', 80),
+  })).filter((f) => f.value);
+  const turno = norm(extraBy(/turno/));
+  const shift = /noche/.test(turno) ? 'noche' : /dia/.test(turno) ? 'dia' : hour !== null && (hour >= 20 || hour < 7) ? 'noche' : 'dia';
+  const rows = (ast.steps ?? []).flatMap((s) => s.rows ?? []);
+  const hit = new Set();
+  for (const r of rows) {
+    const t = norm(`${r.hazard} ${r.risk}`);
+    for (const [id, re] of RISK_WORDS) if (re.test(t)) { hit.add(id); break; }
+  }
+  const other = guide.types.find((t) => t.other);
+  const label = text(topic || ast.description, 200);
+  return {
+    key: guide.key, format_code: guide.format_code,
+    types: other && label ? [{ id: other.id, label }] : [],
+    conditions: [], fields, shift, weather: [], notes: text(ast.description, 600),
+    // Se marca la casilla de cada riesgo de la matriz que se reconoce; el detalle (peligro y controles) va en los pasos.
+    risks: guide.risks.filter((r) => hit.has(r.id)).map((r) => ({ id: r.id, code: r.code, label: r.label, harm: r.harm, measures: [] })),
+    checks: [], stop: { motives: [], note: '' }, stopped: false,
+  };
+}

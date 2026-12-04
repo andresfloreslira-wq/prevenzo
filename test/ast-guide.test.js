@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { startServer } from './helpers.js';
 import { demoSignature } from '../server/lib/demo-signature.js';
-import { GUIDES, buildGuidedAst, guideDocData, guideSample, parseGuideAi, suggestFor } from '../server/lib/ast-guide.js';
+import { GUIDES, buildGuidedAst, guideDocData, guideFromFullAst, guideSample, parseGuideAi, suggestFor } from '../server/lib/ast-guide.js';
 import { zip } from '../server/lib/zip.js';
 import { analyzeDocx, fillDocx, loadDocx, tablesOf } from '../server/lib/docx.js';
 
@@ -182,6 +182,20 @@ test('el Word de la AST se llena marcando cada casilla por su texto', () => {
   assert.match(s[7][1][1], /☒ Clima adverso ☒ Otro: Detector sin batería/);
   assert.equal(s[7][2][1], 'Se cambió la batería');
   assert.match(s[7][3][1], /Nombre: Andrés Flores\s+Hora: 21:50\s+Firma:/);
+
+  // AST hecha con el «formato completo»: dirección, OT, turno, riesgos reconocidos y pasos en su sección (no en «Qué se corrigió»).
+  const full = { area: 'Las Torquesas 1234', description: 'Cambio de luminaria', extra: { c_n_de_ot: '22', c_turno: 'Noche 20:00' }, epp: [],
+    steps: [{ text: 'Inspeccionar arnés y punto de anclaje', rows: [{ hazard: 'Equipos o circuitos energizados', risk: 'Contacto eléctrico directo', control: 'Detector de tensión; Guantes dieléctricos' }] }] };
+  const fg = guideFromFullAst(guide, full, { topic: 'Recambio de luminaria', hour: 21 });
+  const fo = fillDocx(word, mapping, { fields: {}, attendees: [], guide: guideDocData(guide, { ...full, guide: fg, steps: [{ text: '', rows: [] }, ...full.steps] }, { emitter: 'Carla Soto', date: '04-12-2026', start: '21:00', authorizer: null }) });
+  const ft = tablesOf(loadDocx(fo).root).map((tb) => tb.rows.map((r) => r.cells.map((c) => c.text.replace(/\s+/g, ' '))));
+  assert.match(ft[0][0][2], /OT \/ FOLIO MANDANTE 22/);
+  assert.match(ft[0][1][0], /Las Torquesas 1234/);
+  assert.match(ft[0][1][2], /☐ Día ☒ Noche/);
+  assert.match(ft[1][0][2], /☒ Otro: Recambio de luminaria/);
+  assert.match(ft[3][1][0], /^☒ Contacto eléctrico/);
+  assert.deepEqual(ft[6][2].slice(0, 4), ['1', 'Inspeccionar arnés y punto de anclaje', 'Equipos o circuitos energizados', 'Detector de tensión; Guantes dieléctricos']);
+  assert.equal(ft[7][2][1], '');
 
   // La AST de ejemplo de la vista previa se arma sin errores.
   assert.ok(guideDocData(guide, guideSample(guide), { emitter: 'x', authorizer: null }).rows.some((r) => r.on));
