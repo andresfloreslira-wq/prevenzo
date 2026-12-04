@@ -103,7 +103,8 @@ function enhanceTextarea(t) {
   t.addEventListener('input', grow);
   requestAnimationFrame(grow);
   const max = Number(t.getAttribute('maxlength'));
-  if (max >= 120) {
+  // Solo bajo un rótulo: en filas flex (p. ej. los pasos de la AST guiada) el contador aplastaría el campo.
+  if (max >= 120 && t.parentElement?.tagName === 'LABEL') {
     const c = document.createElement('small');
     c.className = 'fx-count';
     const paint = () => { const left = max - t.value.length; c.textContent = `${left} caracteres disponibles`; c.classList.toggle('low', left < max * 0.1); };
