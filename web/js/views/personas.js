@@ -108,6 +108,14 @@ function paint() {
     </tr>`; })}
     ${workers.length ? '' : html`<tr><td colspan="${cols.length + 2}" class="empty">No hay trabajadores que mostrar con estos filtros.</td></tr>`}
     </tbody></table></div>
+    <div class="pk-cards">${workers.map((w) => { const p = progress(w.docs); const miss = w.docs.filter((d) => d.light === 'rojo'); const due = w.docs.filter((d) => d.light === 'amarillo');
+      return html`<button type="button" class="pk-wcard ${workerState(w)}" data-worker="${w.id}">
+        <span class="av ${workerState(w)}">${initials(w.full_name)}</span>
+        <span class="pk-wc-b"><b>${w.full_name}</b><small>${w.job_title ? w.job_title.charAt(0) + w.job_title.slice(1).toLowerCase() : 'Sin cargo'}</small>
+          <span class="pk-wc-p"><span class="mini ${p.pct >= 100 ? 'ok' : p.pct >= 70 ? 'warn' : 'crit'}"><i style="width:${p.pct}%"></i></span><em>${p.pct}%</em></span>
+          ${miss.length ? html`<span class="pk-wc-miss">Falta: ${miss.slice(0, 3).map((d) => shortName(d.name)).join(', ')}${miss.length > 3 ? ` y ${miss.length - 3} más` : ''}</span>` : due.length ? html`<span class="pk-wc-due">Por vencer: ${due.map((d) => shortName(d.name)).join(', ')}</span>` : html`<span class="pk-wc-ok">Documentación al día</span>`}
+        </span><span class="pk-wc-go" aria-hidden="true">›</span></button>`; })}
+      ${workers.length ? '' : html`<p class="empty">No hay trabajadores que mostrar con estos filtros.</p>`}</div>
     <div class="st-legend"><span><i class="st ok">✓</i>Vigente</span><span><i class="st warn">!</i>Por vencer</span><span><i class="st crit">✕</i>Falta o vencido</span><span><i class="st mute">–</i>No se pide a su cargo</span></div>`);
 }
 
