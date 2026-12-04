@@ -1,5 +1,5 @@
 import { $, $$, html, mount, fmtDateTime, newId } from '../util.js';
-import { PERMIT_ICON, stepper } from '../approvals.js';
+import { permitIcon, stepper } from '../approvals.js';
 import { api, cachedGet } from '../api.js';
 import { submit } from '../offline.js';
 import { can, hasModule, state } from '../state.js';
@@ -61,7 +61,7 @@ async function openDetail(id, onChange) {
   const pdf = `/api/reports/permiso/${p.id}`;
   const drawer = openDrawer(html`${closeButton}
     <span class="pill ${STATUS_CLASS[p.display_status]}">${STATUS[p.display_status]}</span>
-    <h3>${PERMIT_ICON[p.type] ?? '📝'} ${p.type_name}</h3><div class="hint mono">${p.code}</div>
+    <h3>${permitIcon(p.type, p.type_name)} ${p.type_name}</h3><div class="hint mono">${p.code}</div>
     ${['solicitado', 'aprobado', 'vigente'].includes(p.display_status) ? stepper(p.display_status === 'solicitado' ? (p.can_approve ? 3 : 2) : 4, { compact: true }) : ''}
     ${pending ? html`<div class="fx-banner ${p.can_approve ? 'ok' : 'warn'}">${p.can_approve ? '✅' : '⚠️'} <span>${p.can_approve ? 'Listo para aprobar' : 'Aún no se puede aprobar'}<small>Mientras no esté aprobado, este permiso no autoriza a iniciar el trabajo.</small></span></div>` : ''}
     ${p.display_status === 'vencido' ? html`<div class="banner" style="margin-top:10px">Terminó el horario autorizado. Ciérralo si el trabajo terminó, o detén el trabajo y solicita uno nuevo.</div>` : ''}

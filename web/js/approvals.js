@@ -8,6 +8,19 @@ import { can, hasModule } from './state.js';
 import { closeDrawer, openDrawer } from './ui.js';
 
 export const PERMIT_ICON = { altura: '🧗', caliente: '🔥', confinado: '🕳️', electrico: '⚡', excavacion: '⛏️', izaje: '🏗️' };
+// Ícono por tipo; los permisos propios de la empresa se reconocen por su nombre.
+export function permitIcon(type, name = '') {
+  if (PERMIT_ICON[type]) return PERMIT_ICON[type];
+  const n = name.toLowerCase();
+  if (/media tensi|\bmt\b/.test(n)) return '⚠️';
+  if (/soldad|corte|caliente/.test(n)) return '🔥';
+  if (/v[ií]a p[uú]blica|tr[aá]nsito|nocturn/.test(n)) return '🚧';
+  if (/altura|canastillo/.test(n)) return '🧗';
+  if (/excava|zanja|c[aá]mara/.test(n)) return '⛏️';
+  if (/poste|izaje/.test(n)) return '🏗️';
+  if (/el[eé]ctric|tablero/.test(n)) return '⚡';
+  return '📝';
+}
 const SEEN_KEY = 'prevenzo.permits.seen';
 const POLL_MS = 60_000;
 let timer = null;
@@ -76,7 +89,7 @@ function slideIn(p) {
   box.className = 'ap-toast';
   box.setAttribute('role', 'alert');
   const w = when(p);
-  box.innerHTML = `<span class="ap-toast-ic">${PERMIT_ICON[p.type] ?? '📝'}</span><span class="ap-toast-t"><small>Nuevo permiso por aprobar</small><b>${esc(p.type_name)} · ${esc(p.code)}</b><em>${esc(p.requested_by_name)} · ${esc(p.site_name)} · <span class="${w.cls}">${esc(w.text)}</span></em></span><span class="ap-toast-a"><button type="button" class="btn small primary" data-go>Revisar</button><button type="button" class="btn small ghost" data-x aria-label="Cerrar">✕</button></span>`;
+  box.innerHTML = `<span class="ap-toast-ic">${permitIcon(p.type, p.type_name)}</span><span class="ap-toast-t"><small>Nuevo permiso por aprobar</small><b>${esc(p.type_name)} · ${esc(p.code)}</b><em>${esc(p.requested_by_name)} · ${esc(p.site_name)} · <span class="${w.cls}">${esc(w.text)}</span></em></span><span class="ap-toast-a"><button type="button" class="btn small primary" data-go>Revisar</button><button type="button" class="btn small ghost" data-x aria-label="Cerrar">✕</button></span>`;
   box.querySelector('[data-go]').addEventListener('click', () => { box.remove(); goTo(p.id); });
   box.querySelector('[data-x]').addEventListener('click', () => box.remove());
   document.body.append(box);
@@ -91,7 +104,7 @@ export function openInbox() {
     <details class="ap-learn" ${localStorage.getItem('prevenzo.ap.learned') ? '' : 'open'}><summary>¿Cómo funciona la aprobación?</summary>${stepper(3)}
       <p class="ap-rule">🚫 Ningún trabajo de riesgo empieza sin el permiso <b>aprobado</b>. Si algo no se cumple en terreno, <b>rechaza</b> y explica por qué en la nota.</p></details>
     ${list.length ? html`<div class="ap-list">${list.map((p) => { const w = when(p); return html`<button type="button" class="ap-card ${w.cls}" data-permit-go="${p.id}">
-        <span class="ap-card-ic">${PERMIT_ICON[p.type] ?? '📝'}</span>
+        <span class="ap-card-ic">${permitIcon(p.type, p.type_name)}</span>
         <span class="ap-card-b"><span class="ap-card-top"><b>${p.type_name}</b><span class="mono">${p.code}</span></span>
           <span class="ap-card-d">${p.description}</span>
           <span class="ap-card-m"><span>📍 ${p.site_name}${p.area ? ` · ${p.area}` : ''}</span><span>👷 ${p.workers} ejecutante${p.workers === 1 ? '' : 's'}</span><span>🙋 ${p.requested_by_name}</span></span>
