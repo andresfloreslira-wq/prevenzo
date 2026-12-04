@@ -1,5 +1,7 @@
 import { $, $$, html, mount, raw } from './util.js';
 import { initDictation } from './dictation.js';
+import { startFormFx } from './form-fx.js';
+import { startApprovals, stopApprovals } from './approvals.js';
 import { ApiError, NetworkError, api, cachedGet, clearCache } from './api.js';
 import { can, canAny, hasModule, resetState, state } from './state.js';
 import { clearQueue, flush, pendingCount } from './offline.js';
@@ -353,6 +355,7 @@ async function route() {
 async function logout() {
   const pending = pendingCount();
   if (pending > 0 && !(await ask(`Hay ${pending} registro(s) sin enviar. Si cierras la sesión ahora se perderán.`, { title: '¿Cerrar sesión de todos modos?', confirmLabel: 'Cerrar sesión', danger: true }))) return;
+  stopApprovals();
   try {
     await api.post('/api/auth/logout', {});
   } catch (err) {
@@ -364,6 +367,7 @@ async function logout() {
 }
 
 initDictation();
+startFormFx();
 
 async function start() {
   try {
@@ -393,6 +397,7 @@ async function start() {
   }
   renderShell();
   initPanic();
+  startApprovals();
   await route();
   if (pendingCount() > 0 && navigator.onLine) syncQueue();
   return undefined;

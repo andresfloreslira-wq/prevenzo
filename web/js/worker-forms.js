@@ -108,7 +108,8 @@ export async function openDocUpload({ worker, docTypes = null, typeId = null, on
           <label class="btn small" style="cursor:pointer">📄 Elegir PDF o fotos<input id="du-file" type="file" accept="application/pdf,image/*" multiple hidden></label>
           <label class="btn small" style="cursor:pointer">📷 Fotografiar páginas<input id="du-cam" type="file" accept="image/*" capture="environment" multiple hidden></label>
         </div>
-        <p class="hint" id="du-files" role="status">Sube un PDF, o fotos de cada página firmada: se juntan en un solo PDF.</p></div>
+        <div class="dz dz-big" data-dz-for="du-file" id="du-drop"><span class="dz-ic" aria-hidden="true">📄</span><span class="dz-t"><b>Arrastra el PDF o las fotos aquí</b><small>o usa los botones de arriba · las fotos se juntan en un solo PDF</small></span></div>
+        <p class="hint" id="du-files" role="status"></p></div>
       <div class="row2"><label>Fecha del documento<input id="du-issued" type="date" value="${todayISO()}"></label>
         <label>Vigente hasta<input id="du-exp" type="date"></label></div>
       <div id="du-vig" class="actions" style="flex-wrap:wrap;margin-top:-6px"><span class="hint">Vigencia:</span>${VIGENCIAS.map(([l, m]) => html`<button class="btn small" type="button" data-vig="${m}">${l}</button>`)}<button class="btn small" type="button" data-vig="0">No vence</button></div>
@@ -141,7 +142,7 @@ export async function openDocUpload({ worker, docTypes = null, typeId = null, on
     if (p) { pdf = p; pages = []; } else { pdf = null; pages = append ? [...pages, ...list] : list; }
     $('#du-files', d).textContent = pdf ? `📄 ${pdf.name} (${(pdf.size / 1048576).toFixed(1)} MB)${pdf.size > PDF_DIRECT_BYTES ? ' · se comprimirá al guardar' : ''}` : `📷 ${pages.length} página(s) lista(s). ${append ? 'Puedes fotografiar más.' : ''}`;
   };
-  $('#du-file', d).addEventListener('change', (e) => pick(e.target.files, false));
+  $('#du-file', d).addEventListener('change', (e) => { pick(e.target.files, false); $('#du-drop', d)?.classList.toggle('dz-has', Boolean(e.target.files.length)); });
   $('#du-cam', d).addEventListener('change', (e) => pick(e.target.files, true));
   $('#du-f', d).addEventListener('submit', (e) => {
     e.preventDefault();
