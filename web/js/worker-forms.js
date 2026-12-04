@@ -90,7 +90,7 @@ async function pdfToPages(file, onProgress = () => {}) {
   return pages;
 }
 
-export async function openDocUpload({ worker, docTypes = null, onDone = () => {} }) {
+export async function openDocUpload({ worker, docTypes = null, typeId = null, onDone = () => {} }) {
   let types = docTypes;
   if (!types) { try { types = (await api.get('/api/config')).doc_types; } catch (err) { showError(err); return; } }
   const have = new Set(types.map((t) => t.name.toLowerCase()));
@@ -117,6 +117,7 @@ export async function openDocUpload({ worker, docTypes = null, onDone = () => {}
       <button class="btn primary" type="submit">Guardar documento</button></form>`);
   let pages = []; let pdf = null;
   const sel = $('#du-type', d);
+  if (typeId && sel.querySelector(`option[value="t:${typeId}"]`)) sel.value = `t:${typeId}`;
   const syncType = () => {
     const opt = sel.selectedOptions[0];
     $('#du-other-l', d).hidden = sel.value !== 'otro';
