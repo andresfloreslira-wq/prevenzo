@@ -192,7 +192,7 @@ export default function register(router) {
     const found = listWorkers(ctx.db, ctx.user.org_id, { today: ctx.today, scope: scopeClause(ctx, 'w.site_id'), includeInactive: true }).find((w) => w.id === ctx.params.id);
     if (!found) throw new HttpError(404, 'El trabajador no existe.');
     const history = ctx.db
-      .prepare(`SELECT d.id, t.name AS type_name, d.issued_on, d.expires_on, d.file_id, d.superseded, d.created_at, d.signed, d.note
+      .prepare(`SELECT d.id, d.type_id, t.name AS type_name, d.issued_on, d.expires_on, d.file_id, d.superseded, d.created_at, d.signed, d.note
                 FROM worker_documents d JOIN document_types t ON t.id = d.type_id
                 WHERE d.worker_id = ? ORDER BY d.created_at DESC`)
       .all(found.id)
