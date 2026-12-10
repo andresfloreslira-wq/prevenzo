@@ -1,6 +1,10 @@
 // Formatos propios de cada empresa: se sube el Word, el sistema detecta qué rellenar y
 // cada charla, AST o inspección se descarga sobre ese formato (Word idéntico o vista para PDF).
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const FORMATS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../formats');
 import { HttpError, Reply } from '../lib/http.js';
 import { tx } from '../db.js';
 import { bool, oneOf, str, uuid } from '../lib/validate.js';
@@ -328,16 +332,26 @@ function inspectionData(ctx, inspectionId, form) {
   const extra = JSON.parse(i.extra_json || '{}');
   let guide = extraFields.length ? extraDocData(extraFields, extra, { name: i.inspector_name, time: hour, notes: form.mapping.fields.some((f) => f.key.startsWith('comentarios')) ? [] : comments }) : null;
   // Totales que algunos formatos piden (p. ej. Fresh Eyes: conductas seguras, en riesgo y % de conducta segura).
-  const nOk = answers.filter((a) => a.result === 'cumple').length, nNo = answers.filter((a) => a.result === 'no_cumple').length;
   guide = guide ?? { cells: [], sections: [], signs: [], blocks: [] };
-  guide.cells.push(
-    { labels: ['N° conductas seguras (S)', 'N° conductas seguras', 'Total cumple'], value: String(nOk) },
-    { labels: ['N° conductas en riesgo (R)', 'N° conductas en riesgo', 'Total no cumple'], value: String(nNo) },
-    { labels: ['% conducta segura = S ÷ (S + R) × 100', '% conducta segura', '% de cumplimiento'], value: nOk + nNo ? `${Math.round((nOk * 100) / (nOk + nNo))} %` : '' },
-  );
+  // Sin lista SÍ/NO en el Word (registro por filas, como el F034): cada pregunta respondida es una fila.
+  if (!form.mapping.checklist) {
+    const colorF = extraFields.find((f) => /bimestre|color/i.test(f.label));
+    const color = colorF ? String(extra[colorF.k] ?? '').split(/\s+/).pop() : '';
+    guide.tool_rows = answers.filter((a) => a.result !== 'na').map((a) => { const it = items.find((x) => x.id === a.item_id); return { text: it?.text ?? '', ok: a.result === 'cumple', color, note: a.note ?? '' }; })
+      .filter((t) => !/^(se |las |los |el |la )/i.test(t.text))
+      .map((t) => ({ ...t, name: t.text.split(/[:·]| en buen estado| sin | con /)[0].trim() }));
+  }
   // Quien inspecciona también es «el trabajador» del formato (conductor, técnico): su RUT y cargo salen de su ficha, si la tiene.
   const person = ctx.db.prepare('SELECT rut, job_title FROM workers WHERE org_id = ? AND lower(trim(full_name)) = lower(trim(?)) AND active = 1 LIMIT 1').get(ctx.user.org_id, i.inspector_name ?? '');
   const filledRut = extraFields.find((f) => /^rut(_|$)/.test(f.k) && extra[f.k])?.k;
+  const counted = guide.tool_rows ?? answers.filter((a) => a.result !== 'na').map((a) => ({ ok: a.result === 'cumple' }));
+  const nOk = counted.filter((x) => x.ok).length, nNo = counted.length - nOk;
+  guide.cells.push(
+    { labels: ['N° conductas seguras (S)', 'N° conductas seguras', 'Total cumple', 'Total sí', 'Aptas y marcadas'], value: String(nOk) },
+    { labels: ['N° conductas en riesgo (R)', 'N° conductas en riesgo', 'Total no cumple', 'Total no', 'Retiradas (no aptas)'], value: String(nNo) },
+    { labels: ['Total inspeccionadas'], value: String(nOk + nNo) },
+    { labels: ['% conducta segura = S ÷ (S + R) × 100', '% conducta segura', '% cumplimiento = sí ÷ (sí + no) × 100', '% cumplimiento', '% de cumplimiento'], value: nOk + nNo ? `${Math.round((nOk * 100) / (nOk + nNo))} %` : '' },
+  );
   return {
     name: `${form.code ?? 'Inspección'} ${fmtDate(i.performed_at)}`,
     data: {
@@ -456,6 +470,13 @@ export function renderFilled(ctx, form, { charla, inspection, worker, permit, fr
 export default function register(router) {
   router.add('GET', '/api/forms', { ...M, perm: 'dashboard.read' }, (ctx) => ({ forms: listForms(ctx.db, ctx.user.org_id), kinds: KIND_LABEL }));
   router.add('POST', '/api/forms', { ...M, perm: 'config.write' }, (ctx) => new Reply(201, uploadForm(ctx, ctx.user.org_id, ctx.body)));
+  // Formato Word que trae Prevenzo (server/formats) asignado a un checklist o tipo, sin tener que subir el archivo.
+  router.add('POST', '/api/forms/bundled', { ...M, perm: 'config.write' }, (ctx) => {
+    const file = String(ctx.body.file ?? '');
+    if (!/^[\w&.\- ]+\.docx$/.test(file) || !fs.existsSync(path.join(FORMATS_DIR, file))) throw new HttpError(404, 'Ese formato no viene con Prevenzo.');
+    const buf = fs.readFileSync(path.join(FORMATS_DIR, file));
+    return new Reply(201, uploadForm(ctx, ctx.user.org_id, { ...ctx.body, filename: file, data_url: `data:${DOCX_MIME};base64,${buf.toString('base64')}` }));
+  });
   router.add('GET', '/api/forms/:id', { ...M, perm: 'config.write' }, (ctx) => formDetail(ctx, ctx.user.org_id, ctx.params.id));
   router.add('PATCH', '/api/forms/:id', { ...M, perm: 'config.write' }, (ctx) => patchForm(ctx, ctx.user.org_id, ctx.params.id, ctx.body));
   router.add('POST', '/api/forms/:id/ai', { ...M, perm: 'config.write' }, (ctx) => aiMapping(ctx, ctx.user.org_id, ctx.params.id));
