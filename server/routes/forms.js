@@ -326,7 +326,15 @@ function inspectionData(ctx, inspectionId, form) {
   const extraFields = JSON.parse(i.fields_json || '[]');
   const hour = new Date(i.performed_at).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit', hour12: false });
   const extra = JSON.parse(i.extra_json || '{}');
-  const guide = extraFields.length ? extraDocData(extraFields, extra, { name: i.inspector_name, time: hour, notes: form.mapping.fields.some((f) => f.key.startsWith('comentarios')) ? [] : comments }) : null;
+  let guide = extraFields.length ? extraDocData(extraFields, extra, { name: i.inspector_name, time: hour, notes: form.mapping.fields.some((f) => f.key.startsWith('comentarios')) ? [] : comments }) : null;
+  // Totales que algunos formatos piden (p. ej. Fresh Eyes: conductas seguras, en riesgo y % de conducta segura).
+  const nOk = answers.filter((a) => a.result === 'cumple').length, nNo = answers.filter((a) => a.result === 'no_cumple').length;
+  guide = guide ?? { cells: [], sections: [], signs: [], blocks: [] };
+  guide.cells.push(
+    { labels: ['N° conductas seguras (S)', 'N° conductas seguras', 'Total cumple'], value: String(nOk) },
+    { labels: ['N° conductas en riesgo (R)', 'N° conductas en riesgo', 'Total no cumple'], value: String(nNo) },
+    { labels: ['% conducta segura = S ÷ (S + R) × 100', '% conducta segura', '% de cumplimiento'], value: nOk + nNo ? `${Math.round((nOk * 100) / (nOk + nNo))} %` : '' },
+  );
   // Quien inspecciona también es «el trabajador» del formato (conductor, técnico): su RUT y cargo salen de su ficha, si la tiene.
   const person = ctx.db.prepare('SELECT rut, job_title FROM workers WHERE org_id = ? AND lower(trim(full_name)) = lower(trim(?)) AND active = 1 LIMIT 1').get(ctx.user.org_id, i.inspector_name ?? '');
   const filledRut = extraFields.find((f) => /^rut(_|$)/.test(f.k) && extra[f.k])?.k;
