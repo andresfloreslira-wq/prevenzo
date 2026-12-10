@@ -210,6 +210,12 @@ export default function register(router) {
         format = uploadForm(ctx, ctx.user.org_id, { data_url: `data:${DOCX_MIME};base64,${buf.toString('base64')}`, filename: guide.word_file, kind: 'ast', name }).name;
       }
     }
+    if (guide?.charla_file) {
+      const { file, name } = guide.charla_file;
+      ctx.db.prepare("UPDATE form_templates SET active = 0 WHERE org_id = ? AND kind = 'asistencia' AND active = 1").run(ctx.user.org_id);
+      const buf = fs.readFileSync(path.join(FORMATS_DIR, file));
+      uploadForm(ctx, ctx.user.org_id, { data_url: `data:${DOCX_MIME};base64,${buf.toString('base64')}`, filename: file, kind: 'asistencia', name });
+    }
     return { ok: true, template: astTemplate(ctx.db, ctx.user.org_id), format };
   });
 

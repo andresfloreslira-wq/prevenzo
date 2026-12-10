@@ -112,11 +112,13 @@ function detectAttendees(table, t) {
       empresa: col(/^(razon social|empresa)/),
       firma: col(/^firma/),
     };
+    const horas = col(/^(horas?|hh|horas hombre)$/);
+    if (horas !== null) columns.horas = horas;
     // Formato con dos grupos de columnas en la misma fila (NOMBRE | RUT | FIRMA | NOMBRE | RUT | FIRMA): se usan ambos.
     const name2 = head.findIndex((h, i) => i > nameCol && /^(nombres?( y apellidos?)?|nombre completo|nombre)$/.test(h));
     if (name2 > 0) {
       const col2 = (re) => { const i = head.findIndex((h, k) => k > name2 && re.test(h)); return i < 0 ? null : i; };
-      columns.second = { name: name2, rut: col2(/^r ?u ?t$/), cargo: col2(/^cargo/), empresa: col2(/^(razon social|empresa)/), firma: col2(/^firma/) };
+      columns.second = { name: name2, rut: col2(/^r ?u ?t$/), cargo: col2(/^cargo/), empresa: col2(/^(razon social|empresa)/), firma: col2(/^firma/), horas: col2(/^(horas?|hh|horas hombre)$/) };
     }
     const width = table.rows[r].cells.length;
     const rows = [];
@@ -501,6 +503,16 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
   const signs = (g.signs ?? []).filter((x) => x.name || x.signature).map((x) => ({ ...x, keys: x.labels.map(norm) }));
   const parentOf = (node) => { const visit = (p) => { for (const c of p.children ?? []) { if (c === node) return p; const f = c.name ? visit(c) : null; if (f) return f; } return null; }; return visit(root); };
 
+  // Datos sobre una línea dentro de un texto: «N° de asistentes: ______» → «N° de asistentes: 8».
+  for (const x of g.inline ?? []) {
+    if (!x.value) continue;
+    const re = new RegExp(`(${x.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:?)\\s*_{3,}`, 'i');
+    for (const n of findAll(root, 'w:t')) {
+      const node = n.children?.[0];
+      if (node?.text !== undefined && re.test(node.text)) { node.text = node.text.replace(re, (_, l) => `${l} ${escText(x.value)}`); break; }
+    }
+  }
+
   // Texto libre (observaciones): va en la tabla vacía que sigue a su título, una línea por fila.
   for (const b of g.blocks ?? []) {
     let hit = false;
@@ -671,7 +683,7 @@ function shrinkCell(tc, sz) {
 }
 
 // Bloque de firma: «Nombre: ____  Hora: __:__  Firma: ____» en una línea, o en varias con la línea para firmar y «Firma» debajo.
-function signCell(tc, { name, time, signature }, putImage) {
+function signCell(tc, { name, time, signature, cargo, date }, putImage) {
   const png = dataUrlPng(signature);
   const ps = kids(tc, 'w:p');
   let placed = false;
@@ -682,6 +694,8 @@ function signCell(tc, { name, time, signature }, putImage) {
       let t = node.text;
       if (name) t = t.replace(/(nombre\s*:)[\s_]*(?=hora\s*:|fecha\s*:|firma\s*:|$)/i, (_, l) => `${l} ${escText(name)}    `);
       if (time) t = t.replace(/(hora\s*:)[\s_:]*(?=fecha\s*:|firma\s*:|$)/i, (_, l) => `${l} ${time}    `);
+      if (cargo) t = t.replace(/(cargo\s*:)[\s_]*(?=fecha\s*:|firma\s*:|$)/i, (_, l) => `${l} ${escText(cargo)}    `);
+      if (date) t = t.replace(/(fecha\s*:)[\s_/]*(?=hora\s*:|firma\s*:|$)/i, (_, l) => `${l} ${date}    `);
       if (png && !placed && /firma\s*:/i.test(t)) { node.text = t.replace(/(firma\s*:)[\s_]*$/i, '$1 '); placed = true; putImage(tc, png, 3.5, 1, p); continue; }
       node.text = t.replace(/\s+$/, (m) => (m.length > 3 ? '' : m));
     }
@@ -774,6 +788,7 @@ export function fillDocx(buf, mapping, data) {
       put(cols.rut, a.rut);
       put(cols.cargo, a.cargo);
       put(cols.empresa, a.empresa);
+      put(cols.horas, a.horas);
       if (cols.firma !== null && cols.firma !== undefined) putImage(tcs[cols.firma], dataUrlPng(a.firma), 3.5, 1);
     });
   }

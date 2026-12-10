@@ -203,7 +203,7 @@ export async function aiMapping(ctx, orgId, id) {
 // ───────────── Relleno con datos reales ─────────────
 function charlaData(ctx, charlaId, form) {
   const scope = scopeClause(ctx, 'c.site_id');
-  const c = ctx.db.prepare(`SELECT c.*, s.name AS site_name, s.client_name, u.full_name AS conducted_by_name FROM charlas c JOIN sites s ON s.id = c.site_id
+  const c = ctx.db.prepare(`SELECT c.*, s.name AS site_name, s.client_name, s.address AS site_address, u.full_name AS conducted_by_name, u.role AS conducted_by_role, (SELECT job_title FROM workers WHERE id = u.worker_id) AS conducted_by_cargo FROM charlas c JOIN sites s ON s.id = c.site_id
     JOIN users u ON u.id = c.conducted_by WHERE c.id = ? AND c.org_id = ?${scope.sql}`).get(charlaId, ctx.user.org_id, ...scope.params);
   if (!c) throw new HttpError(404, 'El registro no existe.');
   const org = ctx.db.prepare('SELECT name FROM organizations WHERE id = ?').get(ctx.user.org_id);
@@ -249,12 +249,28 @@ function charlaData(ctx, charlaId, form) {
       prevention: ['prevencionista', 'admin_org'].includes(ctx.db.prepare('SELECT role FROM users WHERE id = ?').get(ast.authorized_by)?.role),
     } : null,
   }) : null;
+  // Charla (no AST): lo que el formato de la empresa pide por su etiqueta (p. ej. B&M-SGI-HSEQ-F019) se llena solo:
+  // hora de término, área, tipo de actividad, horas de cada asistente, total HH y el bloque de firma del relator.
+  const ROLE_CARGO = { prevencionista: 'Prevencionista de riesgos', supervisor: 'Supervisor', admin_org: 'Administrador', gerencia: 'Gerencia' };
+  fields.cargo = c.conducted_by_cargo || ROLE_CARGO[c.conducted_by_role] || '';
+  const each = hours ? num(hours) : '';
+  const extra = !guide && c.kind === 'charla5' ? {
+    cells: [
+      { labels: ['Hora término', 'Hora de término'], value: c.duration_min ? hour(new Date(new Date(c.performed_at).getTime() + c.duration_min * 60000).toISOString()) : '' },
+      { labels: ['Área / faena', 'Área', 'Faena'], value: c.client_name && c.client_name !== c.site_name ? c.client_name : (c.site_address ?? '') },
+      { labels: ['Total horas hombre (HH)', 'Total horas hombre', 'Total HH'], value: fields.total_hhc, side: true },
+    ],
+    sections: [{ all: ['Charla de 5 minutos', 'Charla operacional / integral', 'Inducción', 'Capacitación', 'ODI / Derecho a saber (DAS)', 'Otro'], on: [c.program ? 'Capacitación' : 'Charla de 5 minutos'] }],
+    inline: [{ label: 'N° de asistentes', value: String(people.length) }, { label: 'Total HH', value: fields.total_hhc }],
+    signs: [{ labels: ['Firma del relator'], name: c.conducted_by_name, cargo: fields.cargo, date: fields.fecha, signature: c.relator_signature }],
+  } : null;
+  fields.hora = fields.hora || hour(c.performed_at);
   // Con guía, cada dato va en el recuadro de su etiqueta: los campos sueltos del mapeo (lugar, comentarios…) no se escriben encima.
   return {
     name: `${form.code ?? 'Registro'} ${c.topic}`.slice(0, 80),
     data: {
-      fields: guide ? {} : fields, marks: guide ? [] : (form.mapping.rules?.[c.kind] ?? []), ...(guide ? { guide } : {}),
-      attendees: people.map((p) => ({ name: p.full_name, rut: formatRut(p.rut), cargo: p.job_title ?? '', empresa: org.name, firma: p.signature_png })),
+      fields: guide ? {} : fields, marks: guide ? [] : (form.mapping.rules?.[c.kind] ?? []), ...(guide ? { guide } : extra ? { guide: extra } : {}),
+      attendees: people.map((p) => ({ name: p.full_name, rut: formatRut(p.rut), cargo: p.job_title ?? '', empresa: org.name, firma: p.signature_png, horas: each })),
     },
   };
 }
