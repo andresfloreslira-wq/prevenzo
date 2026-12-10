@@ -633,6 +633,7 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
       if (free.length) {
         const template = clone(free.at(-1).node);
         let last = free.at(-1).node;
+        const written = [];
         g.steps.forEach((st, i) => {
           let node = free[i]?.node;
           if (!node) {
@@ -645,9 +646,27 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
           setCellText(tcs[at.text], st.text);
           if (at.risk >= 0) setCellText(tcs[at.risk], st.risk);
           setCellText(tcs[at.control], st.control);
+          written.push(tcs[at.text], tcs[at.risk], tcs[at.control]);
         });
+        // Muchas etapas: la letra se achica un poco para que la AST quepa en sus hojas.
+        const chars = g.steps.reduce((n, st) => n + `${st.text}${st.risk ?? ''}${st.control}`.length, 0);
+        const sz = chars <= 2200 ? null : chars <= 3400 ? 14 : 13;
+        if (sz) for (const tc of written.filter(Boolean)) shrinkCell(tc, sz);
       }
     }
+  }
+}
+
+// Tamaño de letra (medios puntos) de todo el texto de una celda.
+function shrinkCell(tc, sz) {
+  for (const r of findAll(tc, 'w:r')) {
+    let rPr = kid(r, 'w:rPr');
+    if (!rPr) { rPr = el('w:rPr'); r.children.unshift(rPr); }
+    rPr.selfClosing = false;
+    rPr.children = rPr.children.filter((c) => c.name !== 'w:sz' && c.name !== 'w:szCs');
+    // Orden del esquema: sz y szCs van antes de resaltado, subrayado, idioma, etc.
+    const at = rPr.children.findIndex((c) => ['w:highlight', 'w:u', 'w:effect', 'w:bdr', 'w:shd', 'w:fitText', 'w:vertAlign', 'w:rtl', 'w:cs', 'w:em', 'w:lang', 'w:eastAsianLayout', 'w:specVanish', 'w:oMath'].includes(c.name));
+    rPr.children.splice(at < 0 ? rPr.children.length : at, 0, el('w:sz', ` w:val="${sz}"`), el('w:szCs', ` w:val="${sz}"`));
   }
 }
 
