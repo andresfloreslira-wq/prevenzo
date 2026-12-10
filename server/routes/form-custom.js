@@ -12,7 +12,13 @@ import { PERMIT_TYPES } from '../lib/permits.js';
 import { cleanPermitChecklistRules, cleanPermitCustom, cleanPermitDocRules, permitChecklistRules, cleanRegisterCustom, newPermitKey, permitDocRules, permitTypesFor, registerCustoms, saveCustom } from '../lib/form-custom.js';
 import { astTemplate, charlaTopics, cleanAstTemplate, cleanCharlaTopics, saveAstTemplate } from '../lib/ast.js';
 import { ACTIVITIES } from '../lib/ast-library.js';
-import { GUIDE_LIST } from '../lib/ast-guide.js';
+import { GUIDES, GUIDE_LIST } from '../lib/ast-guide.js';
+import { uploadForm } from './forms.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const FORMATS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../formats');
 import { cleanTemplateFields, fieldsFromDocx } from '../lib/form-fields.js';
 import { checklistFromDocx } from '../lib/checklist-import.js';
 import { DOCX_MIME, decodeDataUrl, readStored } from '../lib/uploads.js';
@@ -191,7 +197,17 @@ export default function register(router) {
   router.add('PUT', '/api/form-custom/ast', P, (ctx) => {
     if (ctx.body.reset === true) saveAstTemplate(ctx.db, ctx.user.org_id, null);
     else saveAstTemplate(ctx.db, ctx.user.org_id, cleanAstTemplate(ctx.body), ctx.user.id, ctx.now().toISOString());
-    return { ok: true, template: astTemplate(ctx.db, ctx.user.org_id) };
+    // Al elegir una AST guiada que trae su propio Word (p. ej. REG-SSTMA-012), ese Word queda como formato activo de la AST.
+    const guide = GUIDES[astTemplate(ctx.db, ctx.user.org_id).guide];
+    let format = null;
+    if (guide?.word_file) {
+      const active = ctx.db.prepare("SELECT name FROM form_templates WHERE org_id = ? AND kind = 'ast' AND active = 1").all(ctx.user.org_id);
+      if (!active.some((f) => f.name.startsWith(guide.format_code))) {
+        const buf = fs.readFileSync(path.join(FORMATS_DIR, guide.word_file));
+        format = uploadForm(ctx, ctx.user.org_id, { data_url: `data:${DOCX_MIME};base64,${buf.toString('base64')}`, filename: guide.word_file, kind: 'ast', name: `${guide.format_code} · AST ${guide.name.toLowerCase()}` }).name;
+      }
+    }
+    return { ok: true, template: astTemplate(ctx.db, ctx.user.org_id), format };
   });
 
   // ── Biblioteca de temas de charlas de 5 minutos

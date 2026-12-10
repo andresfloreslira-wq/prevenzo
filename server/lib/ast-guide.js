@@ -161,6 +161,7 @@ const ALUMBRADO_LC = {
   key: 'alumbrado_lc',
   name: 'Alumbrado público (REG-SSTMA-012)',
   format_code: 'REG-SSTMA-012',
+  word_file: 'REG-SSTMA-012.docx',
   // Solo lo que pide el Word: el permiso de trabajo. Turno y clima no se preguntan (el turno sale de la hora).
   fields: [{ k: 'permiso', label: 'Nº de permiso de trabajo' }],
   ask_shift: false,
