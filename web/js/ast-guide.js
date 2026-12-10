@@ -56,10 +56,18 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
     };
   };
   const onRisks = () => guide.risks.filter((r) => d.risks[r.id]?.on);
-  const prevPreview = (on) => {
-    const m = prevMarksFor(guide, on.map((r) => r.id), d.types);
-    return html`<div class="ag-prev"><b>📄 En el formato ${guide.format_code} quedarán marcados:</b>
-      <div class="ag-prev-l">${m.on.map((l) => html`<span>☒ ${l}</span>`)}${m.others.length ? html`<span>☒ Otros: ${m.others.join(', ')}</span>` : ''}</div></div>`;
+  // «Riesgos previstos» del Word: se marcan solos según los riesgos y el trabajo; el técnico puede marcar o desmarcar.
+  const prevNow = () => {
+    const m = prevMarksFor(guide, onRisks().map((r) => r.id), d.types);
+    if (!d.prevTouched) { d.prev = m.on; d.prevOther = m.others.join(', '); }
+    return m;
+  };
+  const prevPreview = () => {
+    prevNow();
+    return html`<div class="ag-prev"><b>📄 Riesgos previstos del formato ${guide.format_code}</b>
+      <p class="hint" style="margin:2px 0 8px">Se marcan solos con los riesgos de abajo. Toca para marcar o quitar.</p>
+      ${chips('prev', guide.prev.all.map((l) => [l, l]), d.prev)}
+      <label style="margin-top:8px">Otros riesgos<input id="ag-prev-other" maxlength="300" value="${d.prevOther ?? ''}" placeholder="Ej.: radiación UV, agresión de terceros"></label></div>`;
   };
   function sync() {
     const s = suggestion();
@@ -107,7 +115,7 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
           <b class="ag-q" style="margin-top:6px">Además, ¿hay algo de esto hoy?</b>
           ${chips('cond', guide.conditions.slice(8).map((c) => [c.id, c.label]), d.conditions)}`
         : chips('cond', guide.conditions.map((c) => [c.id, c.label]), d.conditions)}
-        <label for="ag-notes">¿Algo especial hoy? (opcional)<textarea id="ag-notes" maxlength="600" rows="2" placeholder="Ej.: poste inclinado, vehículos estacionados bajo el punto, vecino molesto">${d.notes}</textarea></label>
+        <label for="ag-notes">${guide.prev ? 'Observaciones (van al formato)' : '¿Algo especial hoy? (opcional)'}<textarea id="ag-notes" maxlength="600" rows="2" placeholder="Ej.: poste inclinado, vehículos estacionados bajo el punto, vecino molesto">${d.notes}</textarea></label>
         ${foot()}
       </form>`,
     risks: () => {
@@ -115,7 +123,7 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
       const off = guide.risks.filter((r) => !d.risks[r.id]?.on);
       return html`${head(html`<p class="hint">Estos son los riesgos de tu trabajo según la matriz ${guide.matrix_ref}. Revisa con la cuadrilla y deja marcadas las medidas que <b>sí van a aplicar</b>.</p>`)}
       ${alerts()}
-      ${guide.prev ? prevPreview(on) : ''}
+      ${guide.prev ? prevPreview() : ''}
       <div class="actions" style="margin:0 0 10px"><button class="btn" type="button" data-act="ai">✨ ${meta.ai ? 'Revisar con IA' : 'Revisar lo que falta'}</button></div>
       <form class="form" id="ag-form">
         ${on.map((r) => riskCard(r, d.risks[r.id]))}${d.custom.map(customCard)}
@@ -186,6 +194,11 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
     } else if (step === 'place') {
       d.conditions = vals('cond'); d.notes = $('#ag-notes', drawer).value.trim();
     } else if (step === 'risks') {
+      if (guide.prev) {
+        const now = vals('prev'); const other = $('#ag-prev-other', drawer)?.value.trim() ?? '';
+        if (now.length !== (d.prev ?? []).length || now.some((l) => !d.prev.includes(l)) || other !== (d.prevOther ?? '')) d.prevTouched = true;
+        d.prev = now; d.prevOther = other;
+      }
       for (const card of $$('[data-risk]', drawer)) {
         const id = card.dataset.risk;
         const on = $('[data-risk-on]', card).checked;
@@ -334,7 +347,7 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
             id: newId(), site_id: d.site_id, kind: 'ast', topic: typeLabels().join(' + ').slice(0, 200), performed_at: now, relator_signature: d.relatorSignature || undefined,
             attendees: d.selected.map((worker_id) => ({ worker_id, signature: d.signatures[worker_id], signed_at: now })),
             ast: { ai_used: d.ai_used, guide: {
-              address: d.address, types: d.types, other: d.other || undefined, conditions: d.conditions, fields: d.fields, shift: d.shift, weather: d.weather, notes: d.notes || undefined,
+              address: d.address, types: d.types, other: d.other || undefined, conditions: d.conditions, fields: d.fields, shift: d.shift, weather: d.weather, notes: d.notes || undefined, ...(guide.prev ? { prev: d.prev ?? prevNow().on, prev_other: d.prevOther || undefined } : {}),
               risks: [...onRisks().map((r) => ({ id: r.id, measures: d.risks[r.id].measures.filter((m) => r.measures.includes(m)), extra: d.risks[r.id].measures.filter((m) => !r.measures.includes(m)) })), ...d.custom],
               epp: d.epp, checks: d.checks, stop: stopped() ? d.stop : undefined, steps: d.steps,
             } },

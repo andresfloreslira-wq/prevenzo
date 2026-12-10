@@ -278,3 +278,26 @@ test('AST REG-SSTMA-012 (B&M): el Word se llena solo con condiciones, riesgos pr
   const xml = loadDocx(out).files.get('word/document.xml').toString();
   assert.ok((xml.match(/prevenzo_firma|rIdPrevenzo/g) ?? []).length >= 3, 'firma del supervisor y de los asistentes');
 });
+
+test('AST REG-SSTMA-012: los riesgos previstos y «Otros riesgos» marcados por el técnico van al Word', async () => {
+  const { readFileSync } = await import('node:fs');
+  const lc = GUIDES.alumbrado_lc;
+  const word = readFileSync(new URL('../server/formats/REG-SSTMA-012.docx', import.meta.url));
+  const a = analyzeDocx(word);
+  const sug = suggestFor(lc, { types: ['mantencion'], conditions: ['carretera'] });
+  const built = buildGuidedAst(lc, {
+    address: 'Av. Las Condes 100', types: ['mantencion'], conditions: ['carretera'], fields: {}, shift: 'noche', weather: [], notes: 'Vecino pidió aviso',
+    risks: sug.risks.map((id) => ({ id, measures: lc.risks.find((r) => r.id === id).measures.slice(0, 1) })), epp: sug.epp, checks: {},
+    steps: sug.steps.map((s) => ({ text: s.text, risk_id: s.risk, risk: 'x', control: s.control })),
+    prev: ['Izaje de cargas', 'Esfuerzos'], prev_other: 'Ruido de tránsito',
+  }, { emitter: 'José Urcia' });
+  const out = fillDocx(word, { fields: a.fields, marks: a.marks, attendees: a.attendees, checklist: a.checklist, rules: {} },
+    { fields: {}, attendees: [], guide: guideDocData(lc, { ...built.ast, guide: built.guide }, { emitter: 'José Urcia', date: '10-12-2026', start: '21:00', authorizer: null }) });
+  const t = tablesOf(loadDocx(out).root).map((tb) => tb.rows.map((r) => r.cells.map((c) => c.text.replace(/\s+/g, ' ').trim())));
+  const mark = (label) => { for (const r of t[2]) { const i = r.indexOf(label); if (i > 0) return r[i - 1]; } return null; };
+  assert.equal(mark('Izaje de cargas'), '☒');
+  assert.equal(mark('Esfuerzos'), '☒');
+  assert.equal(mark('Caída a distinto nivel'), '☐');
+  assert.match(t[2].at(-1)[1], /Otros riesgos: Ruido de tránsito/);
+  assert.match(t[4].flat().join(' '), /Vecino pidió aviso/);
+});

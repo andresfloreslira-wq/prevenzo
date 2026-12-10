@@ -318,7 +318,10 @@ export function buildGuidedAst(guide, g, { emitter }) {
     },
     guide: { key: guide.key, name: guide.name, format_code: guide.format_code, types: typeDefs.map((t) => ({ id: t.id, label: t.other ? other : t.label })),
       conditions: condDefs.map((c) => ({ id: c.id, label: c.label })), fields: guide.fields.filter((f) => fields[f.k]).map((f) => ({ ...f, value: fields[f.k] })),
-      shift, weather, notes, risks: risks.map(({ id, code, label, measures }) => ({ id, code, label, measures })), checks, stopped, stop },
+      shift, weather, notes, risks: risks.map(({ id, code, label, measures }) => ({ id, code, label, measures })), checks, stopped, stop,
+      // Formatos con «Riesgos previstos»: lo que el trabajador dejó marcado y lo que escribió en «Otros riesgos».
+      ...(guide.prev && Array.isArray(g.prev) ? { prev: [...new Set(g.prev)].filter((l) => guide.prev.all.includes(l)) } : {}),
+      ...(guide.prev && g.prev_other ? { prev_other: text(g.prev_other, 300) } : {}) },
     stopped, failed: failed.map((c) => c.text),
   };
 }
@@ -363,6 +366,7 @@ function prevMarks(guide, g) {
 function prevOthers(guide, g) {
   const p = guide.prev;
   if (!p) return [];
+  if (g.prev_other !== undefined) return g.prev_other ? [g.prev_other] : [];
   return [...g.risks.filter((x) => x.id && p.others[x.id]).map((x) => p.others[x.id]), ...g.risks.filter((x) => !x.id).map((x) => x.label)];
 }
 // Observaciones: condiciones sin casilla en el formato, N° de OT y notas del trabajo.
@@ -410,7 +414,7 @@ export function guideDocData(guide, ast, who) {
       { all: guide.weather, on: g.weather },
       ...(d.stop ? [{ all: [d.stop.no, d.stop.yes], on: [g.stopped ? d.stop.yes : d.stop.no] }] : []),
       { all: guide.stop.motives, on: g.stop?.motives ?? [], other: otherMotive ? g.stop.note : null },
-      ...(guide.prev ? [{ all: [...guide.prev.all, 'Otros riesgos'], on: [...prevMarks(guide, g), ...(prevOthers(guide, g).length ? ['Otros riesgos'] : [])] }] : []),
+      ...(guide.prev ? [{ all: [...guide.prev.all, 'Otros riesgos'], on: [...(g.prev ?? prevMarks(guide, g)), ...(prevOthers(guide, g).length ? ['Otros riesgos'] : [])] }] : []),
     ],
     rows: guide.risks.map((r) => { const sel = std.find((x) => x.id === r.id); return { anchor: r.label, on: Boolean(sel), labels: sel?.measures ?? [] }; }),
     other_rows: g.risks.filter((r) => !r.id).map((r) => ({ label: `${r.label}${r.code ? ` (${r.code})` : ''}`, measures: r.measures })),
