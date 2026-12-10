@@ -11,7 +11,7 @@ import { formatRut } from '../lib/rut.js';
 import { scopeClause } from '../lib/queries.js';
 import { can } from '../lib/rules.js';
 import { astTemplate, loadAstRecord } from '../lib/ast.js';
-import { GUIDES, guideDocData, guideFromFullAst, guideOf, guideSample } from '../lib/ast-guide.js';
+import { GUIDES, guideDocData, guideFromFullAst, guideOf, guideSample, translateGuide } from '../lib/ast-guide.js';
 import { permitTypesFor } from '../lib/form-custom.js';
 import { aiEnabled, askClaude } from '../lib/sgi-ai.js';
 import { extraDocData } from '../lib/form-fields.js';
@@ -234,8 +234,14 @@ function charlaData(ctx, charlaId, form) {
     guide: guideFromFullAst(orgGuide, ast, { topic: c.topic, hour: Number(hour(c.performed_at)?.slice(0, 2) ?? 12) }),
     // guideDocData salta el primer paso (en la guía es el resumen de riesgos); aquí todos los pasos son de la tarea.
     steps: [{ text: '', rows: [] }, ...ast.steps],
-  } : ast;
-  const guideDef = astForDoc?.guide ? GUIDES[astForDoc.guide.key] : null;
+  } : (ast ? { ...ast } : ast);
+  // Una AST hecha con la guía anterior se descarga igual en el formato vigente de la empresa (p. ej. F020 → REG-SSTMA-012).
+  const current = astForDoc?.guide ? guideFor(ctx, ctx.user.org_id, form) : null;
+  let guideDef = astForDoc?.guide ? GUIDES[astForDoc.guide.key] : null;
+  if (current && guideDef && current.key !== guideDef.key) {
+    astForDoc.guide = translateGuide(astForDoc.guide, current);
+    guideDef = current;
+  }
   const guide = guideDef ? guideDocData(guideDef, astForDoc, {
     emitter: c.conducted_by_name, signature: c.relator_signature, date: fields.fecha, start: hour(c.performed_at), end: hour(ast.closed_at), site: fields.lugar,
     authorizer: ast.authorized_by_name ? {
