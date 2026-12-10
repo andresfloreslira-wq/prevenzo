@@ -5,7 +5,7 @@ import { $, $$, html, mount, newId } from './util.js';
 import { api } from './api.js';
 import { submit } from './offline.js';
 import { state } from './state.js';
-import { busy, closeButton, closeDrawer, openDrawer, showError, startGps, toast } from './ui.js';
+import { busy, closeButton, closeDrawer, getPosition, openDrawer, reverseAddress, showError, startGps, toast } from './ui.js';
 import { createSigPad } from './sigpad.js';
 import { siteOptions } from './views/shared.js';
 
@@ -21,6 +21,9 @@ function prevMarksFor(guide, riskIds, typeIds) {
   for (const id of typeIds) for (const l of p.by_type[id] ?? []) on.add(l);
   return { on: p.all.filter((l) => on.has(l)), others: riskIds.map((id) => p.others[id]).filter(Boolean) };
 }
+
+// Personas que caben en la asistencia del formato (5 filas × 2 columnas).
+const MAX_CREW = 10;
 
 export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, signView, filterPick, openFull }) {
   const guide = meta.guide;
@@ -42,6 +45,21 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
   const drawer = openDrawer(html``);
   drawer.classList.add('wide');
   const gps = startGps(drawer);
+  // Dirección del trabajo desde el GPS del celular: se llena sola si el campo está vacío; el botón la vuelve a tomar.
+  const addrStatus = (t) => { const el = $('#ag-addr-st', drawer); if (el) el.textContent = t; };
+  const fillAddress = async (force = false) => {
+    if (!force && d.address) return;
+    addrStatus('📍 Buscando la dirección con el GPS…');
+    const pos = force ? (await getPosition({ precise: true, timeout: 12000 })) ?? gps.pos : await gps.ready;
+    if (!pos) { addrStatus('No se pudo leer el GPS. Activa la ubicación del celular o escribe la dirección.'); return; }
+    const text = await reverseAddress(pos);
+    if (!text) { addrStatus('No se encontró la dirección de este punto. Escríbela a mano.'); return; }
+    const input = $('#ag-addr', drawer);
+    if (!force && (d.address || input?.value.trim())) { addrStatus(''); return; } // el técnico ya escribió algo
+    d.address = text; d.address_auto = true;
+    if (input) input.value = text;
+    addrStatus('Dirección tomada del GPS del celular. Corrígela si no es exacta.');
+  };
   const nameOf = (id) => workers.find((w) => w.id === id)?.full_name ?? '';
 
   // ── Lo que corresponde a lo marcado (mismas reglas que el servidor)
@@ -74,7 +92,7 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
     for (const id of s.risks) if (!d.risks[id]) d.risks[id] = { on: true, auto: true, measures: [...riskOf(id).measures], extra: [] };
     // Lo que el sistema marcó solo y ya no corresponde se desmarca; lo que tocó la persona se respeta.
     for (const [id, r] of Object.entries(d.risks)) if (r.auto && !s.risks.includes(id)) delete d.risks[id];
-    if (!d.stepsTouched) d.steps = s.steps.map((x) => ({ text: x.text, risk_id: x.risk, risk: riskOf(x.risk)?.label ?? '', control: x.control }));
+    if (!d.stepsTouched) d.steps = s.steps.map((x) => ({ text: x.text, risk_id: x.risk, risk: x.harm ?? riskOf(x.risk)?.label ?? '', control: x.control }));
     if (!d.eppTouched) d.epp = [...new Set([...guide.epp_base, ...onRisks().flatMap((r) => r.epp)])];
     d.alerts = [...new Set([...s.alerts, ...d.alerts.filter((a) => a.startsWith('✨'))])];
   }
@@ -101,6 +119,7 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
       <form class="form" id="ag-form">
         <label for="ag-site">Obra o contrato<select id="ag-site">${siteOptions(d.site_id)}</select></label>
         <label for="ag-addr">Dirección exacta del trabajo<input id="ag-addr" data-dictate required maxlength="200" value="${d.address}" placeholder="Calle, número y comuna" autocomplete="off"></label>
+        <div class="ag-addr-gps"><button class="btn small" type="button" data-act="addr-gps">📍 Usar mi ubicación</button><span class="hint" id="ag-addr-st" role="status">${d.address_auto ? 'Dirección tomada del GPS del celular. Corrígela si no es exacta.' : ''}</span></div>
         <div><b class="ag-q">¿Qué trabajo van a hacer?</b><span class="hint"> Marca uno o más</span>${chips('type', guide.types.map((t) => [t.id, t.label]), d.types)}</div>
         <label for="ag-other" id="ag-other-l" ${d.types.some((id) => guide.types.find((t) => t.id === id)?.other) ? '' : 'hidden'}>¿Cuál otro trabajo?<input id="ag-other" data-dictate maxlength="200" value="${d.other}"></label>
         <div class="row2">${guide.fields.map((f) => html`<label>${f.label}<input data-field="${f.k}" maxlength="80" value="${d.fields[f.k] ?? ''}" autocomplete="off"></label>`)}</div>
@@ -147,12 +166,12 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
       <form class="form" id="ag-form">
         <div id="ag-steps">${d.steps.map((s, i) => html`<div class="ag-st" data-st data-rid="${s.risk_id ?? ''}">
           <div class="ag-st-h"><span class="qn">${i + 1}</span><textarea data-f="text" rows="2" maxlength="300" placeholder="¿Qué voy a hacer?" aria-label="Paso ${i + 1}">${s.text}</textarea><button class="btn small" type="button" data-act="rm-step" data-i="${i}" aria-label="Quitar paso ${i + 1}">✕</button></div>
-          <label>¿Qué puede pasar?<input data-f="risk" data-dictate list="ag-risks" maxlength="300" value="${s.risk}"></label>
+          <label>¿Qué puede pasar?<textarea data-f="risk" data-dictate rows="2" maxlength="300">${s.risk}</textarea></label>
           <label>¿Cómo lo evito?<textarea data-f="control" rows="2" maxlength="600">${s.control}</textarea></label></div>`)}</div>
         <button class="btn small" type="button" data-act="add-step">+ Agregar paso</button>
         ${foot()}
       </form>`,
-    pick: () => pickView(workers, d, 'Cuadrilla que hará el trabajo', 'Siguiente: firmas'),
+    pick: () => pickView(workers, d, 'Cuadrilla que hará el trabajo', 'Siguiente: firmas', MAX_CREW),
     sign: () => signView(nameOf(d.selected[d.index]), d, 'Al firmar declara que participó en esta AST y entiende los riesgos y controles.'),
     relator: () => html`${closeButton}<h3>Firma de quien emite</h3>
       <p><b>${state.me.full_name}</b><br><span class="hint">Supervisor o responsable que emite la AST.</span></p>
@@ -218,7 +237,7 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
     } else if (step === 'steps') {
       const now = $$('[data-st]', drawer).map((s) => {
         const risk = $('[data-f="risk"]', s).value.trim();
-        return { text: $('[data-f="text"]', s).value.trim(), risk, control: $('[data-f="control"]', s).value.trim(), risk_id: guide.risks.find((r) => r.label === risk)?.id ?? null };
+        return { text: $('[data-f="text"]', s).value.trim(), risk, control: $('[data-f="control"]', s).value.trim(), risk_id: guide.risks.find((r) => r.label === risk)?.id ?? (s.dataset.rid || null) };
       });
       if (JSON.stringify(now) !== JSON.stringify(d.steps.map(({ text, risk, control, risk_id }) => ({ text, risk, control, risk_id: guide.risks.find((r) => r.label === risk)?.id ?? null })))) d.stepsTouched = true;
       d.steps = now;
@@ -255,6 +274,12 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
 
   drawer.addEventListener('input', (e) => { if (e.target.id === 'c-find') filterPick(drawer, e.target.value); });
   drawer.addEventListener('change', (e) => {
+    if (e.target.closest?.('.pick[data-max]')) {
+      const on = $$('.pick input:checked', drawer);
+      if (on.length > MAX_CREW) { e.target.checked = false; toast(`Máximo ${MAX_CREW} técnicos por AST: es lo que cabe en la asistencia del formato.`, 'err'); }
+      const n = $('#c-max [data-count]', drawer); if (n) n.textContent = String(Math.min(on.length, MAX_CREW));
+      return;
+    }
     const t = e.target;
     if (t.name === 'type') $('#ag-other-l', drawer).hidden = !vals('type').some((id) => guide.types.find((x) => x.id === id)?.other);
     if (t.matches('[data-risk-on]')) { read(); paint(); }
@@ -273,6 +298,7 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
     if (step === 'pick') {
       d.selected = $$('.pick input:checked', drawer).map((i) => i.value);
       if (!d.selected.length) { toast('Elige a las personas de la cuadrilla.', 'err'); return; }
+      if (d.selected.length > MAX_CREW) { toast(`Máximo ${MAX_CREW} técnicos por AST.`, 'err'); return; }
       d.index = 0; step = 'sign'; paint();
       return;
     }
@@ -297,6 +323,7 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
     const act = b?.dataset.act;
     if (!act) return;
     if (act === 'full') { closeDrawer(); openFull(); return; }
+    if (act === 'addr-gps') { fillAddress(true); return; }
     if (act === 'back') { read(); step = FORM[FORM.indexOf(step) - 1]; paint(); return; }
     if (act === 'back-info') { step = 'steps'; paint(); return; }
     if (act === 'add-step') { read(); d.steps.push({ text: '', risk: '', control: '', risk_id: null }); d.stepsTouched = true; paint(); $$('[data-st]', drawer).at(-1)?.querySelector('textarea').focus(); return; }
@@ -363,4 +390,5 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
     }
   });
   paint();
+  fillAddress();
 }

@@ -73,10 +73,26 @@ export function startGps(root) {
     line: () => html`<p class="hint gps-line" data-gps role="status">${gps.text()}</p>`,
     paint: () => root?.querySelectorAll('[data-gps]').forEach((el) => { el.textContent = gps.text(); }),
   };
-  getPosition({ precise: true, timeout: 12000 })
+  gps.ready = getPosition({ precise: true, timeout: 12000 })
     .then((p) => p ?? getPosition({ timeout: 6000 }))
-    .then((p) => { gps.pos = p; gps.done = true; gps.paint(); });
+    .then((p) => { gps.pos = p; gps.done = true; gps.paint(); return p; });
   return gps;
+}
+
+// Dirección «Calle número, comuna» de un punto GPS (OpenStreetMap). null si no hay respuesta. Nunca falla.
+export async function reverseAddress(pos) {
+  if (!pos || !Number.isFinite(pos.lat) || !Number.isFinite(pos.lon)) return null;
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${pos.lat}&lon=${pos.lon}`;
+    const res = await fetch(url, { headers: { 'Accept-Language': 'es' }, referrerPolicy: 'strict-origin-when-cross-origin' });
+    if (!res.ok) return null;
+    const a = (await res.json())?.address ?? {};
+    const street = a.road || a.pedestrian || a.footway || a.path || a.neighbourhood || '';
+    const num = a.house_number ? ` ${a.house_number}` : '';
+    const comuna = a.city || a.town || a.village || a.municipality || a.suburb || '';
+    const text = [street ? `${street}${num}` : '', comuna].filter(Boolean).join(', ');
+    return text || null;
+  } catch { return null; }
 }
 
 // Enlace a la ubicación de un registro (detalle en la app).

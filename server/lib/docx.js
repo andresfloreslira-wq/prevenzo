@@ -593,7 +593,11 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
         if (w) {
           w.done = true;
           // El dato va en el mismo recuadro de la etiqueta o, si el formato lo pide al lado, en la celda vecina.
-          if (!w.side) fillInCell(c.cell.node, w.value, valueRPr);
+          // Título solo en su fila (p. ej. «OBSERVACIONES») y un recuadro vacío debajo: el dato va abajo.
+          const down = r.cells.length === 1 ? rows[rows.indexOf(r) + 1] : null;
+          const box = down?.cells.length === 1 && !down.cells[0].boxes.length && textOf(down.cells[0].cell.node).trim() === '' ? down.cells[0].cell.node : null;
+          if (!w.side && box) { setCellText(box, w.value); written.add(box); }
+          else if (!w.side) fillInCell(c.cell.node, w.value, valueRPr);
           else if (textOf(next.node).trim() === '') setCellText(next.node, w.value);
           else appendPara(next.node, w.value);
           continue;

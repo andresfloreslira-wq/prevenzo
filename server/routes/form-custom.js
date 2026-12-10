@@ -201,10 +201,13 @@ export default function register(router) {
     const guide = GUIDES[astTemplate(ctx.db, ctx.user.org_id).guide];
     let format = null;
     if (guide?.word_file) {
+      const name = `${guide.format_code} · AST ${guide.name.toLowerCase()}`;
+      // El Word que trae Prevenzo se renueva en cada activación (así llegan sus mejoras); uno subido por la empresa se respeta.
+      ctx.db.prepare("UPDATE form_templates SET active = 0 WHERE org_id = ? AND kind = 'ast' AND active = 1 AND name = ?").run(ctx.user.org_id, name);
       const active = ctx.db.prepare("SELECT name FROM form_templates WHERE org_id = ? AND kind = 'ast' AND active = 1").all(ctx.user.org_id);
       if (!active.some((f) => f.name.startsWith(guide.format_code))) {
         const buf = fs.readFileSync(path.join(FORMATS_DIR, guide.word_file));
-        format = uploadForm(ctx, ctx.user.org_id, { data_url: `data:${DOCX_MIME};base64,${buf.toString('base64')}`, filename: guide.word_file, kind: 'ast', name: `${guide.format_code} · AST ${guide.name.toLowerCase()}` }).name;
+        format = uploadForm(ctx, ctx.user.org_id, { data_url: `data:${DOCX_MIME};base64,${buf.toString('base64')}`, filename: guide.word_file, kind: 'ast', name }).name;
       }
     }
     return { ok: true, template: astTemplate(ctx.db, ctx.user.org_id), format };
