@@ -21,7 +21,7 @@ async function astStatus(db, orgId, workerId, date) {
 
 const NEGATIVE = /^(sin|no|pend|falt|missing|none|rechaz|borrador|vencid|anulad|incomplet)/i;
 const dmy = (iso) => (iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}` : '');
-const hm = (iso) => new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
+const hm = (iso) => new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Santiago' });
 const docName = (d) => (typeof d === 'string' ? d : d?.name ?? d?.label ?? String(d));
 
 function charlaOf(db, orgId, workerId, kind, date) {
