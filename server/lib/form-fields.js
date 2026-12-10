@@ -64,11 +64,14 @@ export function checkExtra(fields, raw) {
 // Lo que se escribe en el Word (lo usa fillDocx como «guide»): cada dato va al recuadro que lleva su etiqueta.
 export function extraDocData(fields, extra, { name, time, notes = [] } = {}) {
   const g = { cells: [], sections: [], signs: [], blocks: [] };
+  // Los hallazgos van a un solo recuadro de texto: el de desviaciones u observaciones, o el último.
+  const areas = (fields ?? []).filter((f) => f.type === 'textarea');
+  const notesTo = areas.find((f) => /desviac|riesgo|observ|hallazgo|comentario/i.test(`${f.label} ${f.word}`)) ?? areas[areas.length - 1];
   for (const f of fields ?? []) {
     const v = extra?.[f.k];
     if (f.type === 'select') { g.sections.push({ all: f.options, on: v ? [v] : [] }); continue; }
     if (f.type === 'signature') { if (v) g.signs.push({ labels: [f.word], name, time, signature: v }); continue; }
-    if (f.type === 'textarea') { const text = [v, ...notes].filter(Boolean).join('\n'); if (text) g.blocks.push({ after: f.word, text }); continue; }
+    if (f.type === 'textarea') { const text = [v, ...(f === notesTo ? notes : [])].filter(Boolean).join('\n'); if (text) g.blocks.push({ after: f.word, text }); continue; }
     if (v) g.cells.push({ labels: [f.word], value: v, side: f.place === 'side' });
   }
   return g;

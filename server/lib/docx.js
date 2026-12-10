@@ -170,8 +170,8 @@ function detectEppRows(table, t) {
 }
 
 // Columnas de respuesta de un checklist: SI / NO / N/A, y también Cumple / No cumple, C / NC, Bueno / Malo, Conforme / No conforme.
-const CHK_YES = new Set(['si', 'cumple', 'c', 'b', 'bueno', 'ok', 'conforme']);
-const CHK_NO = new Set(['no', 'no cumple', 'nc', 'n c', 'n/c', 'm', 'malo', 'no conforme', 'nok']);
+const CHK_YES = new Set(['si', 'cumple', 'c', 'b', 'bueno', 'ok', 'conforme', 's', 'seguro', 'segura', 'conducta segura']);
+const CHK_NO = new Set(['no', 'no cumple', 'nc', 'n c', 'n/c', 'm', 'malo', 'no conforme', 'nok', 'r', 'riesgo', 'en riesgo']);
 const CHK_NA = new Set(['n/a', 'na', 'no aplica', 'n a', 'n/a.', 'noaplica']);
 function detectChecklist(table, t) {
   for (let r = 0; r < table.rows.length; r++) {
@@ -218,8 +218,10 @@ export function analyzeDocx(buf) {
   tables.forEach((table, t) => {
     const att = attendees ? null : detectAttendees(table, t);
     if (att) attendees = att;
-    const chk = checklist ? null : detectChecklist(table, t);
-    if (chk) checklist = chk;
+    // La lista puede seguir en otra tabla (p. ej. en la hoja siguiente, con su encabezado repetido): se suman sus preguntas.
+    const chk = detectChecklist(table, t);
+    if (chk && !checklist) checklist = chk;
+    else if (chk) checklist.items.push(...chk.items.map((it) => ({ ...it, t, num: checklist.items.some((x) => x.num === it.num) ? checklist.items.length + 1 : it.num })));
     const epp = eppRows || att ? null : detectEppRows(table, t);
     if (epp) eppRows = epp;
     const skipRows = new Set([...(att ? [att.header, ...att.rows] : []), ...(chk ? [chk.header, ...chk.items.map((i) => i.r)] : []), ...(epp ? [epp.header, ...epp.rows] : [])]);
@@ -519,7 +521,12 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
     for (const node of findAll(root, 'w:body')[0]?.children ?? []) {
       if (node.name === 'w:p') { const t = norm(textOf(node)); if (t) hit = t === norm(b.after); continue; }
       if (node.name !== 'w:tbl' || !hit) continue;
-      const cells = kids(node, 'w:tr').map((tr) => kid(tr, 'w:tc')).filter((tc) => tc && textOf(tc).trim() === '');
+      let cells = kids(node, 'w:tr').map((tr) => kid(tr, 'w:tc')).filter((tc) => tc && textOf(tc).trim() === '');
+      // Tabla con columnas (Tipo | Acción acordada | Responsable…): el texto va en la columna «Acción», una línea por fila.
+      if (!cells.length) {
+        const trs = kids(node, 'w:tr'); const head = kids(trs[0], 'w:tc'); const col = head.findIndex((tc) => /accion|descripcion|detalle|observacion/.test(norm(textOf(tc))));
+        if (col >= 0) cells = trs.slice(1).map((tr) => kids(tr, 'w:tc')[col]).filter((tc) => tc && textOf(tc).trim() === '');
+      }
       const lines = String(b.text).split('\n').map((l) => l.trim()).filter(Boolean);
       cells.forEach((tc, i) => { const line = i === cells.length - 1 ? lines.slice(i).join(' · ') : lines[i]; if (line) setCellText(tc, line); });
       break;
@@ -831,7 +838,7 @@ export function fillDocx(buf, mapping, data) {
       if (!item) continue;
       const grid = ans.answer === 'si' ? item.si : ans.answer === 'no' ? item.no : item.na;
       if (grid === null || grid === undefined) continue;
-      const target = cellAt(table.rows, item.r, grid);
+      const target = cellAt((tables[item.t ?? chk.t] ?? table).rows, item.r, grid);
       if (target && !markBox(target.node)) setCellText(target.node, 'X', { center: true });
     }
   }
