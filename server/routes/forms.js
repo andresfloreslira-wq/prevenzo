@@ -212,7 +212,7 @@ function charlaData(ctx, charlaId, form) {
   const hours = c.duration_min ? c.duration_min / 60 : null;
   const num = (n) => n.toLocaleString('es-CL', { maximumFractionDigits: 1 });
   const fields = {
-    relator: c.conducted_by_name, fecha: localDay(c.performed_at), lugar: c.client_name ? `${c.site_name} · ${c.client_name}` : c.site_name,
+    relator: c.conducted_by_name, fecha: localDay(c.performed_at), lugar: c.client_name && c.client_name !== c.site_name ? `${c.site_name} · ${c.client_name}` : c.site_name,
     temas: [c.topic, c.notes].filter(Boolean).join('\n'), empresa: org.name, total_participantes: String(people.length),
     duracion: hours ? (c.duration_min < 60 ? `${c.duration_min} min` : `${num(hours)} h`) : '', total_hhc: hours ? num(hours * people.length) : '',
     evaluador: c.conducted_by_name, firma_relator: c.relator_signature, firma_evaluador: c.relator_signature,
