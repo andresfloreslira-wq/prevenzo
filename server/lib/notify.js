@@ -150,7 +150,7 @@ export function generateForOrg(db, orgId, now = new Date()) {
     const expired = p.ends_at <= now.toISOString();
     const n = { topic: expired ? 'permit_expired' : 'permit_expiring', refId: p.id, refKey: p.ends_at, link: `#/permisos?p=${p.id}`,
       title: expired ? `Permiso de trabajo vencido sin cerrar: ${code}` : `Permiso de trabajo por terminar: ${code}`,
-      body: `${p.site_name} · ${expired ? 'terminó' : 'termina'} a las ${new Date(p.ends_at).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}. Ciérralo o renuévalo.` };
+      body: `${p.site_name} · ${expired ? 'terminó' : 'termina'} a las ${new Date(p.ends_at).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Santiago' })}. Ciérralo o renuévalo.` };
     push(byId.get(p.requested_by), n);
     if (expired) for (const u of preventers) if (u.id !== p.requested_by) push(u, n);
   }

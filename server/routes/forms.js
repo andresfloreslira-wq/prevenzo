@@ -209,6 +209,8 @@ function charlaData(ctx, charlaId, form) {
   const org = ctx.db.prepare('SELECT name FROM organizations WHERE id = ?').get(ctx.user.org_id);
   const people = ctx.db.prepare(`SELECT w.full_name, w.rut, w.job_title, a.signature_png FROM charla_attendees a JOIN workers w ON w.id = a.worker_id
     WHERE a.charla_id = ? ORDER BY w.full_name`).all(c.id);
+  // Charla de 5 minutos sin duración registrada: se cuentan sus 5 minutos.
+  if (!c.duration_min && c.kind === 'charla5') c.duration_min = 5;
   const hours = c.duration_min ? c.duration_min / 60 : null;
   const num = (n) => n.toLocaleString('es-CL', { maximumFractionDigits: 1 });
   const fields = {
@@ -252,7 +254,12 @@ function charlaData(ctx, charlaId, form) {
   // Charla (no AST): lo que el formato de la empresa pide por su etiqueta (p. ej. B&M-SGI-HSEQ-F019) se llena solo:
   // hora de término, área, tipo de actividad, horas de cada asistente, total HH y el bloque de firma del relator.
   const ROLE_CARGO = { prevencionista: 'Prevencionista de riesgos', supervisor: 'Supervisor', admin_org: 'Administrador', gerencia: 'Gerencia' };
-  fields.cargo = c.conducted_by_cargo || ROLE_CARGO[c.conducted_by_role] || '';
+  // Cargo del relator: el de su ficha de trabajador (vinculada o con su mismo nombre) o, si no, el de su rol.
+  const words = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).filter(Boolean);
+  const mine = words(c.conducted_by_name);
+  const twin = c.conducted_by_cargo ? null : ctx.db.prepare('SELECT full_name, job_title FROM workers WHERE org_id = ? AND job_title IS NOT NULL').all(ctx.user.org_id)
+    .find((w) => mine.length >= 2 && mine.every((x) => words(w.full_name).includes(x)));
+  fields.cargo = c.conducted_by_cargo || twin?.job_title || ROLE_CARGO[c.conducted_by_role] || '';
   const each = hours ? num(hours) : '';
   const extra = !guide && c.kind === 'charla5' ? {
     cells: [
@@ -364,7 +371,7 @@ function permitData(ctx, permitId, form) {
       fields: {
         fecha: localDay(p.starts_at), lugar: [p.site_name, p.client_name, p.area].filter(Boolean).join(' · '), empresa: org.name,
         temas: `${type.name}: ${p.description}`, evaluador: p.requested_by_name, responsable: p.approved_by_name ?? '',
-        total_participantes: String(people.length), duracion: `${localDay(p.starts_at)} ${new Date(p.starts_at).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })} a ${new Date(p.ends_at).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}`,
+        total_participantes: String(people.length), duracion: `${localDay(p.starts_at)} ${new Date(p.starts_at).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Santiago' })} a ${new Date(p.ends_at).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Santiago' })}`,
         comentarios: [...checklist.map((c, i) => `${i + 1}. ${textOf(c)}: ${ANS[c.answer] ?? '—'}${c.note ? ` (${c.note})` : ''}`), ...(measText.length ? [`Mediciones: ${measText.join('; ')}`] : [])].join('\n'),
       },
       marks: form.mapping.rules?.permiso ?? [],
