@@ -275,7 +275,6 @@ test('AST REG-SSTMA-012 (B&M): el Word se llena solo con condiciones, riesgos pr
   assert.equal(t[3][4][3], 'Persona 8');
   assert.equal(t[3].length, 7);
   assert.match(t[4].flat().join(' '), /Trabajo nocturno/);
-  assert.match(t[4].flat().join(' '), /OT-9/);
   const xml = loadDocx(out).files.get('word/document.xml').toString();
   assert.ok((xml.match(/prevenzo_firma|rIdPrevenzo/g) ?? []).length >= 3, 'firma del supervisor y de los asistentes');
 });

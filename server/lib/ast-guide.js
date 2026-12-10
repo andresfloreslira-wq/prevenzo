@@ -161,7 +161,9 @@ const ALUMBRADO_LC = {
   key: 'alumbrado_lc',
   name: 'Alumbrado público (REG-SSTMA-012)',
   format_code: 'REG-SSTMA-012',
-  fields: [{ k: 'permiso', label: 'Nº de permiso de trabajo' }, { k: 'ot', label: 'N° OT / folio mandante' }],
+  // Solo lo que pide el Word: el permiso de trabajo. Turno y clima no se preguntan (el turno sale de la hora).
+  fields: [{ k: 'permiso', label: 'Nº de permiso de trabajo' }],
+  ask_shift: false,
   // Las 8 primeras son las del Word; las demás no tienen casilla, pero activan alertas y riesgos, y van en Observaciones.
   conditions: [
     { id: 'lineas', label: 'Elementos interviniendo líneas (Árboles, letreros, otros)', risks: ['caida_objetos', 'electrico'], alert: 'Árboles o letreros tocando las líneas: no los muevas con la mano; aléjate y avisa si hay que podar o despejar.' },

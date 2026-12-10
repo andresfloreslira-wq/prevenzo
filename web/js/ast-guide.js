@@ -93,8 +93,8 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
         <div><b class="ag-q">¿Qué trabajo van a hacer?</b><span class="hint"> Marca uno o más</span>${chips('type', guide.types.map((t) => [t.id, t.label]), d.types)}</div>
         <label for="ag-other" id="ag-other-l" ${d.types.some((id) => guide.types.find((t) => t.id === id)?.other) ? '' : 'hidden'}>¿Cuál otro trabajo?<input id="ag-other" data-dictate maxlength="200" value="${d.other}"></label>
         <div class="row2">${guide.fields.map((f) => html`<label>${f.label}<input data-field="${f.k}" maxlength="80" value="${d.fields[f.k] ?? ''}" autocomplete="off"></label>`)}</div>
-        <div class="row2"><div><b class="ag-q">Turno</b><div class="seg" style="margin-top:6px"><label><input type="radio" name="shift" value="dia" ${d.shift === 'dia' ? 'checked' : ''}>Día</label><label><input type="radio" name="shift" value="noche" ${d.shift === 'noche' ? 'checked' : ''}>Noche</label></div></div>
-          <div><b class="ag-q">Clima al iniciar</b>${chips('weather', guide.weather.map((w) => [w, w]), d.weather)}</div></div>
+        ${guide.ask_shift === false ? '' : html`<div class="row2"><div><b class="ag-q">Turno</b><div class="seg" style="margin-top:6px"><label><input type="radio" name="shift" value="dia" ${d.shift === 'dia' ? 'checked' : ''}>Día</label><label><input type="radio" name="shift" value="noche" ${d.shift === 'noche' ? 'checked' : ''}>Noche</label></div></div>
+          <div><b class="ag-q">Clima al iniciar</b>${chips('weather', guide.weather.map((w) => [w, w]), d.weather)}</div></div>`}
         ${gps.line()}${foot()}
       </form>`,
     place: () => html`${head(html`<p class="hint">Marca lo que hay hoy en el sitio. Con eso Prevenzo te propone los riesgos y las medidas.</p>`)}
