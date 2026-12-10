@@ -1465,3 +1465,7 @@ input.dz-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:n
 .ag-prev{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 25%,transparent)}
 .ag-prev>b{display:block;font-size:12.5px;margin-bottom:6px}
 .ag-prev-l{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;font-weight:600;color:var(--fg)}
+
+/* AST: dirección desde el GPS */
+.ag-addr-gps { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -4px 0 4px; }
+.ag-addr-gps .hint { margin: 0; }

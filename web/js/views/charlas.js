@@ -380,12 +380,13 @@ export async function openNew(onDone, preset = {}) {
 }
 
 // Piezas comunes de los asistentes de charla y AST.
-function pickView(workers, draft, title, next) {
+function pickView(workers, draft, title, next, max = 0) {
   const sorted = [...workers].sort((a, b) => (b.site_id === draft.site_id) - (a.site_id === draft.site_id) || a.full_name.localeCompare(b.full_name));
   return html`${closeButton}<h3>${title}</h3>
     <form class="form" id="step-form">
+      ${max ? html`<p class="hint" id="c-max" role="status">Puedes marcar hasta <b>${max} técnicos</b> (caben en la hoja de asistencia). Marcados: <b data-count>${draft.selected.length}</b> de ${max}.</p>` : ''}
       <input id="c-find" type="search" placeholder="Buscar trabajador" aria-label="Buscar trabajador">
-      <div class="pick">${sorted.map((w) => html`<label data-name="${w.full_name.toLowerCase()}"><input type="checkbox" value="${w.id}" ${draft.selected.includes(w.id) ? 'checked' : ''}> <span>${w.full_name}<br><span class="hint">${w.job_title ?? ''}${w.site_name ? ` · ${w.site_name}` : ''}${w.worst === 'rojo' ? ' · ⚠️ documentos vencidos o faltantes' : w.worst === 'amarillo' ? ' · documentos por vencer' : ''}</span></span></label>`)}</div>
+      <div class="pick" ${max ? `data-max="${max}"` : ''}>${sorted.map((w) => html`<label data-name="${w.full_name.toLowerCase()}"><input type="checkbox" value="${w.id}" ${draft.selected.includes(w.id) ? 'checked' : ''}> <span>${w.full_name}<br><span class="hint">${w.job_title ?? ''}${w.site_name ? ` · ${w.site_name}` : ''}${w.worst === 'rojo' ? ' · ⚠️ documentos vencidos o faltantes' : w.worst === 'amarillo' ? ' · documentos por vencer' : ''}</span></span></label>`)}</div>
       ${workers.length === 0 ? html`<p class="hint">No hay trabajadores. Agrégalos en la sección Personas.</p>` : ''}
       <div class="actions"><button class="btn" type="button" data-act="back-info">Volver</button><button class="btn primary" type="submit">${next}</button></div>
     </form>`;

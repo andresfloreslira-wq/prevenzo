@@ -243,7 +243,7 @@ test('AST REG-SSTMA-012 (B&M): el Word se llena solo con condiciones, riesgos pr
     address: 'Av. Apoquindo 3000, Las Condes', types: ['mantencion'], conditions: ['carretera', 'peatonal', 'nocturno'], fields: { permiso: 'PT-0045', ot: 'OT-9' },
     shift: 'noche', weather: ['Despejado'], risks: sug.risks.map((id) => ({ id, measures: lc.risks.find((r) => r.id === id).measures.slice(0, 2) })), epp: sug.epp,
     checks: Object.fromEntries(lc.checks.map((c) => [c.id, 'si'])),
-    steps: sug.steps.map((s) => ({ text: s.text, risk_id: s.risk, risk: lc.risks.find((r) => r.id === s.risk).label, control: s.control })),
+    steps: sug.steps.map((s) => ({ text: s.text, risk_id: s.risk, risk: s.harm ?? lc.risks.find((r) => r.id === s.risk).label, control: s.control })),
   }, { emitter: 'José Urcia' });
   const data = { fields: {}, attendees: [{ name: 'Luis Tapia', rut: '19.879.647-6', firma: demoSignature(1) }, { name: 'José Rivas', rut: '9.711.806-K', firma: demoSignature(2) }],
     guide: guideDocData(lc, { ...built.ast, guide: built.guide }, { emitter: 'José Urcia', signature: demoSignature(3), date: '10-12-2026', start: '21:10', end: '23:40', site: 'Municipalidad Las Condes', authorizer: null }) };
@@ -269,12 +269,16 @@ test('AST REG-SSTMA-012 (B&M): el Word se llena solo con condiciones, riesgos pr
   assert.equal(mark(2, 'Sustancias tóxicas'), '☐');
   assert.equal(t[2].at(-1)[0], '☒');
   assert.match(t[2].at(-1)[1], /Otros riesgos: .*Fatiga/);
-  assert.equal(t[3][2][0], 'Luis Tapia');
-  assert.equal(t[3][3][1], '9.711.806-K');
-  assert.equal(t[3][2][3], 'Persona 6');
-  assert.equal(t[3][4][3], 'Persona 8');
+  assert.equal(t[3][1][0], 'N°', 'columna con el número de cada persona');
+  assert.deepEqual(t[3][2].slice(0, 2), ['1', 'Luis Tapia']);
+  assert.equal(t[3][3][2], '9.711.806-K');
+  assert.deepEqual(t[3][2].slice(4, 6), ['6', 'Persona 6']);
+  assert.equal(t[3][4][5], 'Persona 8');
   assert.equal(t[3].length, 7);
-  assert.match(t[4].flat().join(' '), /Trabajo nocturno/);
+  assert.equal(t[4][0][0], 'OBSERVACIONES', 'el título queda solo');
+  assert.match(t[4][1][0], /Trabajo nocturno/, 'las observaciones van en el recuadro de abajo');
+  assert.match(t[0][5][1], /Atropello/, 'la etapa explica qué puede pasar');
+  assert.ok(t[0][5][2].length > 150, 'la etapa trae medidas completas');
   const xml = loadDocx(out).files.get('word/document.xml').toString();
   assert.ok((xml.match(/prevenzo_firma|rIdPrevenzo/g) ?? []).length >= 3, 'firma del supervisor y de los asistentes');
 });
