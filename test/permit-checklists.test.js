@@ -57,3 +57,20 @@ test('un tipo de permiso exige su checklist 1 vez a la semana (el de hace 3 día
   assert.equal(res.status, 201, res.text);
   await prev.put('/api/form-custom/permits/caliente', { reset: true });
 });
+
+test('un técnico de terreno sin acceso a Personas ve la lista de trabajadores para elegir su cuadrilla, sin RUT ni documentos', async () => {
+  const { db } = app;
+  const org = db.prepare('SELECT org_id FROM users WHERE email = ?').get('munoz@demo.hseq.cl').org_id;
+  const id = randomUUID();
+  db.prepare("INSERT INTO job_profiles (id, org_id, name, description, perms_json, base_role, std_perms) VALUES (?,?,?,?,?,?,0)")
+    .run(id, org, 'MAESTRO ELECTRICO TEST', '', JSON.stringify(['dashboard.read', 'charlas.read', 'charlas.write']), 'supervisor');
+  db.prepare('UPDATE users SET cargo_id = ? WHERE email = ?').run(id, 'rojas@demo.hseq.cl');
+  const tec = await app.client('rojas@demo.hseq.cl');
+  const r = await tec.get('/api/workers');
+  assert.equal(r.status, 200, r.text);
+  assert.ok(r.json.workers.length > 0);
+  assert.equal(r.json.workers[0].rut, undefined);
+  assert.equal(r.json.workers[0].docs, undefined);
+  assert.ok(r.json.workers[0].worst);
+  assert.equal((await tec.get(`/api/workers/${r.json.workers[0].id}`)).status, 403);
+});
