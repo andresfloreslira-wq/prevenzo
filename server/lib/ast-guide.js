@@ -164,6 +164,8 @@ const ALUMBRADO_LC = {
   // Solo lo que pide el Word: el permiso de trabajo. Turno y clima no se preguntan (el turno sale de la hora).
   fields: [{ k: 'permiso', label: 'Nº de permiso de trabajo' }],
   ask_shift: false,
+  // El Word no trae EPP ni verificación: no se preguntan (el EPP se toma de los riesgos marcados).
+  skip: ['epp', 'checks'],
   // Las 8 primeras son las del Word; las demás no tienen casilla, pero activan alertas y riesgos, y van en Observaciones.
   conditions: [
     { id: 'lineas', label: 'Elementos interviniendo líneas (Árboles, letreros, otros)', risks: ['caida_objetos', 'electrico'], alert: 'Árboles o letreros tocando las líneas: no los muevas con la mano; aléjate y avisa si hay que podar o despejar.' },
@@ -204,7 +206,7 @@ const ALUMBRADO_LC = {
   },
 };
 ALUMBRADO_LC.risks = ALUMBRADO_LC.risks.map((r) => (r.id === 'electrico' ? { ...r, measures: r.measures.filter((m) => m !== '5 reglas de oro') } : r));
-ALUMBRADO_LC.checks = ALUMBRADO_LC.checks.map((c) => (c.id === 'c5' ? { ...c, text: '¿Se verificó la ausencia de tensión con detector probado o se trabaja con EPP y herramientas dieléctricas?' } : c));
+ALUMBRADO_LC.checks = [];
 
 export const GUIDES = { alumbrado: ALUMBRADO, alumbrado_lc: ALUMBRADO_LC };
 export const GUIDE_LIST = Object.values(GUIDES).map((g) => ({ key: g.key, name: g.name, format_code: g.format_code }));
@@ -269,8 +271,10 @@ export function buildGuidedAst(guide, g, { emitter }) {
   const stopped = failed.length > 0 || condDefs.some((c) => c.stop);
   let stop = null;
   if (stopped) {
-    const motives = [...new Set(arr(g.stop?.motives, 6))].filter((m) => guide.stop.motives.includes(m));
-    const note = text(g.stop?.note, 600);
+    let motives = [...new Set(arr(g.stop?.motives, 6))].filter((m) => guide.stop.motives.includes(m));
+    let note = text(g.stop?.note, 600);
+    // Sin paso de verificación (formatos que no lo traen): la condición que detiene el trabajo es el motivo.
+    if (!motives.length && !note && !guide.checks.length) { motives = guide.stop.motives.includes('Clima adverso') ? ['Clima adverso'] : []; note = condDefs.filter((c) => c.stop).map((c) => c.label).join(', '); }
     if (!motives.length && !note) throw new HttpError(400, 'Hay una condición que impide iniciar: indica el motivo de la detención.');
     stop = { motives, note };
   }
