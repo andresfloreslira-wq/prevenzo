@@ -311,11 +311,15 @@ export function permitChecklistPrereqs(db, orgId, { siteId, dateISO, requesterId
   const anyone = !linked.length && !requesterId;
   const lines = []; const done = [];
   for (const t of templates) {
-    const row = db.prepare(`SELECT i.id, u.full_name FROM inspections i JOIN users u ON u.id = i.inspector_id
-      WHERE i.org_id = ? AND i.site_id = ? AND i.template_id = ? AND i.status = 'realizada' AND date(i.performed_at, 'localtime') = ?
+    // Diario: hoy y en la misma obra. Con frecuencia (p. ej. semanal): en los últimos N días, en cualquier obra.
+    const days = t.days > 1 ? t.days : 1;
+    const row = db.prepare(`SELECT i.id, u.full_name, date(i.performed_at, 'localtime') AS day FROM inspections i JOIN users u ON u.id = i.inspector_id
+      WHERE i.org_id = ? ${days === 1 ? 'AND i.site_id = ?' : ''} AND i.template_id = ? AND i.status = 'realizada'
+      AND date(i.performed_at, 'localtime') BETWEEN date(?, ?) AND ?
       ${anyone || !who.length ? '' : `AND i.inspector_id IN (${who.map(() => '?').join(',')})`} ORDER BY i.performed_at DESC LIMIT 1`)
-      .get(orgId, siteId, t.id, dateISO, ...(anyone || !who.length ? [] : who));
-    if (row) done.push({ template: t.name, by: row.full_name, id: row.id }); else lines.push(`Falta el checklist de hoy: ${t.name}`);
+      .get(orgId, ...(days === 1 ? [siteId] : []), t.id, dateISO, `-${days - 1} days`, dateISO, ...(anyone || !who.length ? [] : who));
+    if (row) done.push({ template: t.name, by: row.full_name, id: row.id, day: row.day });
+    else lines.push(days === 1 ? `Falta el checklist de hoy: ${t.name}` : `Falta el checklist de ${days === 7 ? 'la semana' : `los últimos ${days} días`}: ${t.name}`);
   }
   return { ok: !lines.length, lines, done };
 }

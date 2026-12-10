@@ -9,7 +9,7 @@ import { listWorkers } from '../lib/people.js';
 import { formatRut } from '../lib/rut.js';
 import { readGps } from '../lib/gps-block.js';
 import { MAX_HOURS, displayStatus, fillItems, itemIssues, measurementOk, mergeSections, sectionIssues } from '../lib/permits.js';
-import { activePermitTypes, permitChecklistRules, permitDocRules, permitTypesFor } from '../lib/form-custom.js';
+import { activePermitTypes, permitChecklistsFor, permitDocRules, permitTypesFor } from '../lib/form-custom.js';
 import { AST_OK, AST_STATUS, astForPermit, astsOfDay, fieldRecipients, localDay, locationHistory, notifyUsers, permitChecklistPrereqs, permitPrereqs } from '../lib/ast.js';
 import { cargoPermsOf } from '../lib/cargos.js';
 import { listArchive, tryArchive } from '../lib/doc-archive.js';
@@ -199,7 +199,8 @@ export default function register(router) {
     const asts = astsOfDay(ctx.db, ctx.user.org_id, site.id, date).map((a) => ({ ...a, status_label: AST_STATUS[a.status], usable: AST_OK.includes(a.status) || a.status === 'pendiente_autorizacion',
       worker_ids: ctx.db.prepare('SELECT worker_id FROM charla_attendees WHERE charla_id = ?').all(a.id).map((r) => r.worker_id) }));
     const pre = permitPrereqs(ctx.db, ctx.user.org_id, { siteId: site.id, dateISO: date });
-    const chk = permitChecklistPrereqs(ctx.db, ctx.user.org_id, { siteId: site.id, dateISO: date, requesterId: ctx.user.id, templates: permitChecklistRules(ctx.db, ctx.user.org_id).templates });
+    const qType = ctx.query.type ? permitTypesFor(ctx.db, ctx.user.org_id)[ctx.query.type] : null;
+    const chk = permitChecklistPrereqs(ctx.db, ctx.user.org_id, { siteId: site.id, dateISO: date, requesterId: ctx.user.id, templates: permitChecklistsFor(ctx.db, ctx.user.org_id, qType) });
     return { asts, charlas: pre.charlas, ast_worker_ids: pre.ast_worker_ids, charla_worker_ids: pre.charla_worker_ids, checklists: { ok: chk.ok, missing: chk.lines, done: chk.done } };
   });
 
@@ -264,8 +265,8 @@ export default function register(router) {
     const pre = permitPrereqs(ctx.db, ctx.user.org_id, { siteId: site.id, dateISO: localDay(startsAt), workerIds: workers.map((w) => w.workerId), astId, requiresAst: type.requiresAst !== false, requiresCharla: type.requiresCharla !== false });
     if (!pre.ok) throw new HttpError(409, `No se puede solicitar el permiso. Antes deben estar la AST y la charla de 5 minutos del día, firmadas por los ejecutantes:\n${pre.lines.map((l) => `• ${l}`).join('\n')}\nRegístralas en Charlas y AST.`);
     // Checklists del día exigidos por la empresa (herramientas, EPP, camión…).
-    const chk = permitChecklistPrereqs(ctx.db, ctx.user.org_id, { siteId: site.id, dateISO: localDay(startsAt), requesterId: ctx.user.id, workerIds: workers.map((w) => w.workerId), templates: permitChecklistRules(ctx.db, ctx.user.org_id).templates });
-    if (!chk.ok) throw new HttpError(409, `No se puede solicitar el permiso. Antes deben estar hechos hoy, en esta obra, los checklists:\n${chk.lines.map((l) => `• ${l}`).join('\n')}\nHazlos en Checklist en terreno.`);
+    const chk = permitChecklistPrereqs(ctx.db, ctx.user.org_id, { siteId: site.id, dateISO: localDay(startsAt), requesterId: ctx.user.id, workerIds: workers.map((w) => w.workerId), templates: permitChecklistsFor(ctx.db, ctx.user.org_id, type) });
+    if (!chk.ok) throw new HttpError(409, `No se puede solicitar el permiso. Antes deben estar hechos los checklists:\n${chk.lines.map((l) => `• ${l}`).join('\n')}\nHazlos en Checklist en terreno.`);
     const created = tx(ctx.db, () => {
       const number = ctx.db.prepare('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM permits WHERE org_id = ?').get(ctx.user.org_id).n;
       ctx.db.prepare(`INSERT INTO permits (id, org_id, number, site_id, type, area, description, starts_at, ends_at, status, checklist_json, measurements_json,
