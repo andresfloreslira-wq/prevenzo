@@ -473,3 +473,14 @@ export function guideFromFullAst(guide, ast, { topic = '', hour = null } = {}) {
     checks: [], stop: { motives: [], note: '' }, stopped: false,
   };
 }
+
+// AST guardada con otra guía (p. ej. la del F020): se traduce a la guía vigente para descargarla en su formato.
+// Las condiciones equivalentes se renombran; los riesgos, pasos y firmas son los mismos (misma matriz MR-001).
+const SAME_CONDITION = { alto_flujo: 'carretera', peatones: 'peatonal', arboles: 'lineas', telecom: 'terceros', perros: 'animales' };
+export function translateGuide(g, target) {
+  const ids = new Set(target.conditions.map((c) => c.id));
+  const conditions = g.conditions.map((c) => ({ ...c, id: ids.has(c.id) ? c.id : SAME_CONDITION[c.id] ?? c.id })).filter((c) => ids.has(c.id));
+  const fieldKeys = new Set(target.fields.map((f) => f.k));
+  const lost = (g.fields ?? []).filter((f) => !fieldKeys.has(f.k) && f.value).map((f) => `${f.label ?? f.k}: ${f.value}`);
+  return { ...g, key: target.key, format_code: target.format_code, conditions, fields: (g.fields ?? []).filter((f) => fieldKeys.has(f.k)), notes: [g.notes, ...lost].filter(Boolean).join(' · ') };
+}
