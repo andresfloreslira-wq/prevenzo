@@ -11,6 +11,7 @@ import { loadStored } from '../lib/archive.js';
 import { jpegsToPdf } from '../lib/jpeg-pdf.js';
 import { listWorkers, requiredDocTypes } from '../lib/people.js';
 import { requireSite, scopeClause } from '../lib/queries.js';
+import { can } from '../lib/rules.js';
 import { readGps } from '../lib/gps-block.js';
 import { WORKER_SIZES, guessSizeKind, workerSizes } from '../lib/bodega.js';
 import { BLOOD_TYPES, EPP_MOTIVOS, HEALTH_SYSTEMS, eppTrace, workerHealth, workerProfile } from '../lib/worker-profile.js';
@@ -66,12 +67,18 @@ function workerRoom(ctx) {
 }
 
 export default function register(router) {
-  router.add('GET', '/api/workers', { perm: 'people.read' }, (ctx) => {
+  // Quien hace charlas, AST, checklist o permisos en terreno necesita la lista para elegir a su cuadrilla, aunque no
+  // administre personas: recibe solo nombre, cargo, obra y el semáforo de documentos (sin RUT ni detalle de documentos).
+  const FIELD = ['charlas.write', 'permits.request', 'inspections.write'];
+  router.add('GET', '/api/workers', {}, (ctx) => {
+    const full = can(ctx.user, 'people.read');
+    if (!full && !FIELD.some((p) => can(ctx.user, p))) throw new HttpError(403, 'No tienes permiso para esto.');
     const siteId = ctx.query.site || null;
     const workers = listWorkers(ctx.db, ctx.user.org_id, {
       today: ctx.today, scope: scopeClause(ctx, 'w.site_id'), siteId, q: ctx.query.q || null,
       onlyAlerts: ctx.query.alerts === '1', includeInactive: ctx.query.inactive === '1',
     });
+    if (!full) return { workers: workers.filter((w) => w.active).map(({ id, full_name, job_title, site_id, site_name, active, worst }) => ({ id, full_name, job_title, site_id, site_name, active, worst })), doc_types: [] };
     return { workers, doc_types: requiredDocTypes(ctx.db, ctx.user.org_id).map((t) => ({ id: t.id, name: t.name })), size_kinds: WORKER_SIZES };
   });
 
