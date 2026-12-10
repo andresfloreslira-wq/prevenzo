@@ -1264,7 +1264,7 @@ table.matrix tr.grp th{white-space:normal;line-height:1.25}
 .panel.stripe.warn>h2{border-left-color:var(--signal)}
 
 /* Tablas: encabezado fijo y suave, filas cómodas de tocar */
-.tw{max-height:calc(100vh - 230px);overflow:auto}
+/* (sin alto máximo: en el celular y en las ventanas laterales la tabla se convierte en tarjetas y debe crecer) */
 .tw thead th{position:sticky;top:0;z-index:1;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.07em;border-bottom:1px solid var(--line)}
 .tw td{padding:12px 14px;border-top:1px solid var(--line-2,var(--line))}
 .tw tbody tr:hover td{background:color-mix(in srgb,var(--accent-soft) 40%,transparent)}

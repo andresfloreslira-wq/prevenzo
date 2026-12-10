@@ -2,7 +2,6 @@ import { $, $$, html, mount, KIND, fmtDateTime, newId, todayISO } from '../util.
 import { api, cachedGet } from '../api.js';
 import { submit } from '../offline.js';
 import { can, hasModule, state } from '../state.js';
-import { formButtons } from '../forms-editor.js';
 import { busy, closeButton, closeDrawer, gpsLink, openDrawer, showError, startGps, toast } from '../ui.js';
 import { createSigPad } from '../sigpad.js';
 import { ask, askText, deleteButton, wireDeletes } from '../delete.js';
@@ -172,6 +171,8 @@ async function openDetail(id, onChange = () => {}) {
     cerrada: html`<div class="fx-banner ok">🏁 <span>AST cerrada<small>${a.closed_by_name ?? ''} · ${fmtDateTime(a.closed_at)}</small></span></div>`,
   }[a.status];
   const pdf = `/api/reports/charla/${c.id}`;
+  // Si la empresa tiene su formato (Word) activo, «Descargar» entrega directo ese formato lleno.
+  const company = (forms ?? []).find((f) => f.kind === (c.kind === 'ast' ? 'ast' : 'asistencia') && f.active) ?? null;
   const drawer = openDrawer(html`
     ${closeButton}<span class="pill info">${KIND_FULL[c.kind]}</span> ${a ? html`<span class="pill ${AST_CLASS[a.status]}">${AST_STATUS[a.status]}</span>` : ''}<h3>${c.topic}</h3>
     <div class="hint">${c.site_name}${a?.area ? ` · ${a.area}` : ''} · ${fmtDateTime(c.performed_at)} · ${c.conducted_by_name}</div>
@@ -204,10 +205,12 @@ async function openDetail(id, onChange = () => {}) {
       ${a?.can_move ? html`<button class="btn" type="button" data-act="move">📍 Cambio de sector</button>` : ''}
       ${a?.can_close ? html`<button class="btn" type="button" data-act="close">Cerrar AST: trabajo terminado</button>` : ''}
       ${a?.status === 'rechazada' && can('charlas.write') ? html`<button class="btn primary" type="button" data-act="redo">Corregir y emitir nueva AST</button>` : ''}
-      <a class="btn" href="${pdf}?print=1" target="_blank" rel="noopener">⬇️ Descargar PDF</a>
-      <a class="btn small" href="${pdf}" target="_blank" rel="noopener">Ver para imprimir</a>
+      ${company ? html`<a class="btn primary" href="/api/forms/${company.id}/fill?charla=${c.id}&format=docx">⬇️ Descargar ${c.kind === 'ast' ? 'AST' : 'registro'} (Word${company.code ? ` ${company.code}` : ''})</a>
+        <a class="btn" href="/api/forms/${company.id}/fill?charla=${c.id}" target="_blank" rel="noopener">⬇️ PDF</a>
+        <a class="btn small" href="${pdf}" target="_blank" rel="noopener">Resumen Prevenzo</a>`
+      : html`<a class="btn" href="${pdf}?print=1" target="_blank" rel="noopener">⬇️ Descargar PDF</a>
+        <a class="btn small" href="${pdf}" target="_blank" rel="noopener">Ver para imprimir</a>`}
     </div>
-    ${formButtons(forms, { kind: c.kind === 'ast' ? 'ast' : 'asistencia' }, `charla=${c.id}`)}
     ${a?.events?.length ? html`<h2 class="fx-h">Historial</h2><ul class="timeline">${a.events.map((ev) => html`<li><b>${AST_STATUS[ev.to_status] ?? (ev.to_status === 'cambio_sector' ? 'Cambio de sector' : ev.to_status)}</b> · ${ev.actor_name ?? ''} · ${fmtDateTime(ev.at)}${ev.note ? html`<br>${ev.note}` : ''}</li>`)}</ul>` : ''}
     ${archiveList(c.archive)}
     ${can('charlas.write') ? html`<div class="del-zone">${deleteButton('charla', c.id, 'Eliminar registro')}<span class="hint">¿Se registró por error o está duplicado?</span></div>` : ''}`);
