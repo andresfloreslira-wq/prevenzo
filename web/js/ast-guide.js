@@ -13,6 +13,15 @@ const FORM = ['work', 'place', 'risks', 'epp', 'checks', 'steps'];
 const TITLES = { work: 'El trabajo', place: 'El lugar hoy', risks: 'Riesgos y medidas', epp: 'Protección personal', checks: 'Antes de iniciar', steps: 'Pasos de la tarea' };
 const NEXT = { work: 'Siguiente: el lugar', place: 'Siguiente: riesgos', risks: 'Siguiente: EPP', epp: 'Siguiente: verificación', checks: 'Siguiente: pasos', steps: 'Siguiente: cuadrilla' };
 
+// Lo que se marcará solo en «Riesgos previstos» del Word, según los riesgos y el trabajo elegidos (didáctico).
+function prevMarksFor(guide, riskIds, typeIds) {
+  const p = guide.prev;
+  const on = new Set(p.base);
+  for (const id of riskIds) for (const l of p.by_risk[id] ?? []) on.add(l);
+  for (const id of typeIds) for (const l of p.by_type[id] ?? []) on.add(l);
+  return { on: p.all.filter((l) => on.has(l)), others: riskIds.map((id) => p.others[id]).filter(Boolean) };
+}
+
 export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, signView, filterPick, openFull }) {
   const guide = meta.guide;
   const riskOf = (id) => guide.risks.find((r) => r.id === id);
@@ -44,6 +53,11 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
     };
   };
   const onRisks = () => guide.risks.filter((r) => d.risks[r.id]?.on);
+  const prevPreview = (on) => {
+    const m = prevMarksFor(guide, on.map((r) => r.id), d.types);
+    return html`<div class="ag-prev"><b>📄 En el formato ${guide.format_code} quedarán marcados:</b>
+      <div class="ag-prev-l">${m.on.map((l) => html`<span>☒ ${l}</span>`)}${m.others.length ? html`<span>☒ Otros: ${m.others.join(', ')}</span>` : ''}</div></div>`;
+  };
   function sync() {
     const s = suggestion();
     for (const id of s.risks) if (!d.risks[id]) d.risks[id] = { on: true, auto: true, measures: [...riskOf(id).measures], extra: [] };
@@ -85,7 +99,11 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
       </form>`,
     place: () => html`${head(html`<p class="hint">Marca lo que hay hoy en el sitio. Con eso Prevenzo te propone los riesgos y las medidas.</p>`)}
       <form class="form" id="ag-form">
-        ${chips('cond', guide.conditions.map((c) => [c.id, c.label]), d.conditions)}
+        ${guide.prev ? html`<b class="ag-q">Condiciones del entorno <span class="hint">(se marcan en el formato ${guide.format_code})</span></b>
+          ${chips('cond', guide.conditions.slice(0, 8).map((c) => [c.id, c.label]), d.conditions)}
+          <b class="ag-q" style="margin-top:6px">Además, ¿hay algo de esto hoy?</b>
+          ${chips('cond', guide.conditions.slice(8).map((c) => [c.id, c.label]), d.conditions)}`
+        : chips('cond', guide.conditions.map((c) => [c.id, c.label]), d.conditions)}
         <label for="ag-notes">¿Algo especial hoy? (opcional)<textarea id="ag-notes" maxlength="600" rows="2" placeholder="Ej.: poste inclinado, vehículos estacionados bajo el punto, vecino molesto">${d.notes}</textarea></label>
         ${foot()}
       </form>`,
@@ -94,6 +112,7 @@ export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, si
       const off = guide.risks.filter((r) => !d.risks[r.id]?.on);
       return html`${head(html`<p class="hint">Estos son los riesgos de tu trabajo según la matriz ${guide.matrix_ref}. Revisa con la cuadrilla y deja marcadas las medidas que <b>sí van a aplicar</b>.</p>`)}
       ${alerts()}
+      ${guide.prev ? prevPreview(on) : ''}
       <div class="actions" style="margin:0 0 10px"><button class="btn" type="button" data-act="ai">✨ ${meta.ai ? 'Revisar con IA' : 'Revisar lo que falta'}</button></div>
       <form class="form" id="ag-form">
         ${on.map((r) => riskCard(r, d.risks[r.id]))}${d.custom.map(customCard)}

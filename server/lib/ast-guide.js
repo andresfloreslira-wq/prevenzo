@@ -149,7 +149,62 @@ const ALUMBRADO = {
   },
 };
 
-export const GUIDES = { alumbrado: ALUMBRADO };
+// Guía para el formato REG-SSTMA-012 (AST que usa todo B&M): mismas tareas y riesgos de la matriz MR-001, con las
+// «Condiciones del entorno» y los «Riesgos previstos» exactamente como vienen en el Word, para que se marquen solos.
+// Sin «5 reglas de oro»: en terreno se verifica ausencia de tensión con detector o se trabaja con EPP dieléctrico.
+const NO_GOLDEN = (o) => JSON.parse(JSON.stringify(o)
+  .replaceAll('5 reglas de oro, detector de tensión probado y guantes dieléctricos', 'Detector de tensión probado y guantes dieléctricos')
+  .replaceAll('5 reglas de oro y detector de tensión probado', 'Detector de tensión probado antes de intervenir'));
+const LC_ELEC = 'Contactos eléctricos (directo / indirecto, cortocircuito)';
+const ALUMBRADO_LC = {
+  ...NO_GOLDEN(ALUMBRADO),
+  key: 'alumbrado_lc',
+  name: 'Alumbrado público (REG-SSTMA-012)',
+  format_code: 'REG-SSTMA-012',
+  fields: [{ k: 'permiso', label: 'Nº de permiso de trabajo' }, { k: 'ot', label: 'N° OT / folio mandante' }],
+  // Las 8 primeras son las del Word; las demás no tienen casilla, pero activan alertas y riesgos, y van en Observaciones.
+  conditions: [
+    { id: 'lineas', label: 'Elementos interviniendo líneas (Árboles, letreros, otros)', risks: ['caida_objetos', 'electrico'], alert: 'Árboles o letreros tocando las líneas: no los muevas con la mano; aléjate y avisa si hay que podar o despejar.' },
+    { id: 'carretera', label: 'Carreteras de alta velocidad o mucho tránsito', risks: ['atropello'], alert: 'Mucho tránsito: conos con anticipación, camión como barrera con baliza y paletero si se usa la calzada.' },
+    { id: 'barrio', label: 'Barrio potencialmente peligroso', risks: ['agresion'], alert: 'Barrio peligroso: trabaja siempre en pareja, no confrontes y retírate si hay riesgo.' },
+    { id: 'estrechas', label: 'Calles estrechas', risks: ['atropello', 'volcamiento'] },
+    { id: 'peatonal', label: 'Alto flujo tránsito peatonal', risks: ['atropello', 'caida_objetos'], alert: 'Muchos peatones: delimita bien la zona bajo el canastillo; nadie pasa por debajo.' },
+    { id: 'cruzamiento', label: 'Cruzamiento especiales (Ferrocarriles, carreteras, líneas eléctricas)', risks: ['electrico', 'atropello'], alert: 'Cruzamiento especial: coordina con tu supervisor antes de iniciar (puede requerir permiso o corte).' },
+    { id: 'animales', label: 'Animales sueltos, potencialmente peligrosos', risks: ['agresion'] },
+    { id: 'terceros', label: 'Interferencia con terceros (Empresas Telecomunicaciones, gas, Electricidad)', risks: ['electrico'] },
+    { id: 'nocturno', label: 'Trabajo nocturno', risks: ['atropello', 'fatiga'] },
+    { id: 'mt', label: 'Red de media tensión (MT) cerca', risks: ['electrico'], alert: 'Red de media tensión cerca: vigía dedicado y distancia de seguridad en todo momento.' },
+    { id: 'terreno', label: 'Terreno blando, irregular o en pendiente', risks: ['volcamiento'], alert: 'Terreno blando o en pendiente: placas de apoyo en los estabilizadores y nivelar antes de subir.' },
+    { id: 'lluvia', label: 'Lluvia o piso mojado', risks: ['electrico', 'altura'], alert: 'Con lluvia no se interviene con tensión: evalúa con tu supervisor antes de seguir.' },
+    { id: 'viento', label: 'Viento fuerte', risks: ['volcamiento', 'altura', 'caida_objetos'], alert: 'Viento fuerte: no subas al canastillo si supera el límite del fabricante.' },
+    { id: 'tormenta', label: 'Tormenta eléctrica', risks: ['electrico'], stop: true, alert: 'Con tormenta eléctrica NO se trabaja: aplica la Política «Detenerse».' },
+    { id: 'calor', label: 'Calor extremo / radiación UV alta', risks: ['uv'] },
+  ],
+  // Cada riesgo de la matriz marca su casilla en «Riesgos previstos»; lo que no tiene casilla va en «Otros riesgos».
+  prev: {
+    all: ['Caída a distinto nivel', 'Manejo de materiales', 'Caída al mismo nivel', 'Resbalones / Torceduras', 'Caída de objetos', 'Choques / Golpes contra / por objetos',
+      'Manejo de herramientas', 'Proyección de partículas', 'Manejo de máquinas o equipos', 'Atrapamiento', 'Esfuerzos', 'Sustancias tóxicas', 'Contactos térmicos',
+      'Izaje de cargas', LC_ELEC, 'Explosiones / Incendios'],
+    base: ['Caída al mismo nivel', 'Resbalones / Torceduras', 'Manejo de herramientas'],
+    by_risk: {
+      electrico: [LC_ELEC], arco: [LC_ELEC, 'Contactos térmicos', 'Explosiones / Incendios'], altura: ['Caída a distinto nivel'],
+      volcamiento: ['Manejo de máquinas o equipos', 'Atrapamiento'], atropello: ['Choques / Golpes contra / por objetos'], caida_objetos: ['Caída de objetos'],
+      cortes: ['Choques / Golpes contra / por objetos', 'Atrapamiento'], particulas: ['Proyección de partículas'],
+      soldadura: ['Contactos térmicos', 'Explosiones / Incendios', 'Sustancias tóxicas'], excavacion: ['Caída a distinto nivel', 'Atrapamiento'],
+      sobreesfuerzo: ['Esfuerzos', 'Manejo de materiales'],
+    },
+    by_type: { poste: ['Izaje de cargas', 'Manejo de materiales'], instalacion: ['Manejo de materiales'] },
+    others: { uv: 'Radiación UV / temperatura', agresion: 'Agresión de terceros o animales', fatiga: 'Fatiga y somnolencia (turno nocturno)' },
+  },
+  doc: {
+    date: ['fecha'], start: ['hora de inicio'], end: ['hora termino'], address: ['ubicacion'], supervisor: ['supervisor'], approve: ['firma'],
+    activity: ['actividad'], site: ['obra/proyecto'], others: ['otros riesgos'], notes: ['observaciones'], permit: ['nº de permiso de trabajo'],
+  },
+};
+ALUMBRADO_LC.risks = ALUMBRADO_LC.risks.map((r) => (r.id === 'electrico' ? { ...r, measures: r.measures.filter((m) => m !== '5 reglas de oro') } : r));
+ALUMBRADO_LC.checks = ALUMBRADO_LC.checks.map((c) => (c.id === 'c5' ? { ...c, text: '¿Se verificó la ausencia de tensión con detector probado o se trabaja con EPP y herramientas dieléctricas?' } : c));
+
+export const GUIDES = { alumbrado: ALUMBRADO, alumbrado_lc: ALUMBRADO_LC };
 export const GUIDE_LIST = Object.values(GUIDES).map((g) => ({ key: g.key, name: g.name, format_code: g.format_code }));
 export const guideOf = (template) => GUIDES[template?.guide] ?? null;
 
@@ -290,6 +345,27 @@ export function parseGuideAi(guide, answer) {
 // ───────────── Formato Word de la empresa ─────────────
 // Lo que se escribe y se marca en el Word de la AST (lo usa fillDocx): cada casilla se ubica por su texto.
 // who: { emitter, signature, date, start, end, authorizer: { name, signature, time, prevention } | null }
+// «Riesgos previstos» del formato: los de cada riesgo marcado, los del tipo de trabajo y los que siempre están en vía pública.
+function prevMarks(guide, g) {
+  const p = guide.prev;
+  const on = new Set(p.base);
+  for (const r of g.risks.filter((x) => x.id)) for (const l of p.by_risk[r.id] ?? []) on.add(l);
+  for (const t of g.types) for (const l of p.by_type[t.id] ?? []) on.add(l);
+  return [...on];
+}
+function prevOthers(guide, g) {
+  const p = guide.prev;
+  if (!p) return [];
+  return [...g.risks.filter((x) => x.id && p.others[x.id]).map((x) => p.others[x.id]), ...g.risks.filter((x) => !x.id).map((x) => x.label)];
+}
+// Observaciones: condiciones sin casilla en el formato, N° de OT y notas del trabajo.
+function docNotes(guide, g, ast) {
+  const boxed = new Set((guide.prev ? guide.conditions.slice(0, 8) : guide.conditions).map((c) => c.id));
+  const extra = guide.conditions.filter((c) => !boxed.has(c.id) && g.conditions.some((x) => x.id === c.id)).map((c) => c.label);
+  const ot = g.fields.find((f) => f.k === 'ot')?.value;
+  return [extra.length ? `Condiciones: ${extra.join(', ')}` : '', ot ? `N° OT: ${ot}` : '', g.stopped ? 'Trabajo detenido (Política «Detenerse»)' : '', g.notes ?? ''].filter(Boolean).join(' · ');
+}
+
 export function guideDocData(guide, ast, who) {
   const g = ast.guide;
   const d = guide.doc ?? {};
@@ -314,20 +390,25 @@ export function guideDocData(guide, ast, who) {
       { labels: d.supervisor ?? [], value: who.emitter },
       { labels: d.stop?.reason ?? [], value: otherMotive ? null : g.stop?.note, side: true },
       { labels: d.stop?.fixed ?? [], value: g.stopped && auth ? auth.note : null, side: true },
+      ...(d.activity ? [{ labels: d.activity, value: g.types.map((t) => t.label).join(' · ') }] : []),
+      ...(d.site ? [{ labels: d.site, value: who.site }] : []),
+      ...(d.others ? [{ labels: d.others, value: prevOthers(guide, g).join(' · ') }] : []),
+      ...(d.notes ? [{ labels: d.notes, value: docNotes(guide, g, ast) }] : []),
     ],
     sections: [
       { all: guide.types.map(typeLabel), on: guide.types.filter((t) => typeIds.has(t.id)).map(typeLabel), other: otherType ? g.types.find((t) => t.id === otherType.id)?.label : null },
-      { all: guide.conditions.map((c) => c.label), on: guide.conditions.filter((c) => condIds.has(c.id)).map((c) => c.label), extra: g.notes ? [g.notes] : [], extra_label: 'Observaciones' },
+      { all: guide.conditions.map((c) => c.label), on: guide.conditions.filter((c) => condIds.has(c.id)).map((c) => c.label), extra: g.notes && !d.notes ? [g.notes] : [], extra_label: 'Observaciones' },
       { all: guide.epp, on: ast.epp, extra: ast.epp.filter((e) => !known.has(e.toLowerCase())), extra_label: 'Otro EPP' },
       ...(d.shift ? [{ all: Object.values(d.shift), on: [d.shift[g.shift]].filter(Boolean) }] : []),
       { all: guide.weather, on: g.weather },
       ...(d.stop ? [{ all: [d.stop.no, d.stop.yes], on: [g.stopped ? d.stop.yes : d.stop.no] }] : []),
       { all: guide.stop.motives, on: g.stop?.motives ?? [], other: otherMotive ? g.stop.note : null },
+      ...(guide.prev ? [{ all: [...guide.prev.all, 'Otros riesgos'], on: [...prevMarks(guide, g), ...(prevOthers(guide, g).length ? ['Otros riesgos'] : [])] }] : []),
     ],
     rows: guide.risks.map((r) => { const sel = std.find((x) => x.id === r.id); return { anchor: r.label, on: Boolean(sel), labels: sel?.measures ?? [] }; }),
     other_rows: g.risks.filter((r) => !r.id).map((r) => ({ label: `${r.label}${r.code ? ` (${r.code})` : ''}`, measures: r.measures })),
     checks: g.checks.map((c) => ({ text: c.text, answer: c.answer })),
-    steps: ast.steps.slice(1).map((s) => ({ text: s.text, risk: s.rows[0]?.hazard ?? '', control: s.rows.map((r) => r.control).filter(Boolean).join('; ') })),
+    steps: ast.steps.slice(1).map((s) => ({ text: s.text, risk: guide.prev ? s.rows.map((r) => r.risk || r.hazard).filter(Boolean).join('; ') : (s.rows[0]?.hazard ?? ''), control: s.rows.map((r) => r.control).filter(Boolean).join('; ') })),
     signs: [
       { labels: d.approve ?? [], name: approve.name, signature: approve.signature },
       ...(auth && g.stopped ? [{ labels: d.stop?.resume ?? [], name: auth.name, time: auth.time, signature: auth.signature }] : []),

@@ -230,3 +230,47 @@ test('el formato Word de la AST se descarga lleno y su vista previa muestra una 
   assert.equal(sample.status, 200, sample.text);
   assert.match(plain(sample), /☒ Mantención \/ recambio de luminaria/);
 });
+
+test('AST REG-SSTMA-012 (B&M): el Word se llena solo con condiciones, riesgos previstos, etapas, firmas y asistencia', async () => {
+  const { readFileSync } = await import('node:fs');
+  const lc = GUIDES.alumbrado_lc;
+  assert.ok(!JSON.stringify(lc).includes('5 reglas de oro'));
+  const word = readFileSync(new URL('../server/formats/REG-SSTMA-012.docx', import.meta.url));
+  const a = analyzeDocx(word);
+  const mapping = { fields: a.fields, marks: a.marks, attendees: a.attendees, checklist: a.checklist, rules: {} };
+  const sug = suggestFor(lc, { types: ['mantencion'], conditions: ['carretera', 'peatonal', 'nocturno'] });
+  const built = buildGuidedAst(lc, {
+    address: 'Av. Apoquindo 3000, Las Condes', types: ['mantencion'], conditions: ['carretera', 'peatonal', 'nocturno'], fields: { permiso: 'PT-0045', ot: 'OT-9' },
+    shift: 'noche', weather: ['Despejado'], risks: sug.risks.map((id) => ({ id, measures: lc.risks.find((r) => r.id === id).measures.slice(0, 2) })), epp: sug.epp,
+    checks: Object.fromEntries(lc.checks.map((c) => [c.id, 'si'])),
+    steps: sug.steps.map((s) => ({ text: s.text, risk_id: s.risk, risk: lc.risks.find((r) => r.id === s.risk).label, control: s.control })),
+  }, { emitter: 'José Urcia' });
+  const data = { fields: {}, attendees: [{ name: 'Luis Tapia', rut: '19.879.647-6', firma: demoSignature(1) }, { name: 'José Rivas', rut: '9.711.806-K', firma: demoSignature(2) }],
+    guide: guideDocData(lc, { ...built.ast, guide: built.guide }, { emitter: 'José Urcia', signature: demoSignature(3), date: '10-12-2026', start: '21:10', end: '23:40', site: 'Municipalidad Las Condes', authorizer: null }) };
+  const out = fillDocx(word, mapping, data);
+  const t = tablesOf(loadDocx(out).root).map((tb) => tb.rows.map((r) => r.cells.map((c) => c.text.replace(/\s+/g, ' ').trim())));
+  assert.equal(t[1][0][0], 'FECHA: 10-12-2026');
+  assert.equal(t[1][0][1], 'OBRA/PROYECTO: Municipalidad Las Condes');
+  assert.match(t[1][1][0], /^ACTIVIDAD: Mantención \/ recambio de luminaria/);
+  assert.equal(t[1][1][1], 'Nº DE PERMISO DE TRABAJO: PT-0045');
+  assert.equal(t[1][2][0], 'SUPERVISOR: José Urcia');
+  assert.equal(t[1][3][0], 'UBICACIÓN: Av. Apoquindo 3000, Las Condes');
+  assert.equal(t[1][3][1], 'HORA DE INICIO: 21:10');
+  assert.equal(t[1][3][2], 'HORA TÉRMINO: 23:40');
+  assert.ok(t[1][5][0] && t[1][5][1] && t[1][5][2], 'primera etapa con riesgo y medidas');
+  const mark = (table, label) => { for (const r of t[table]) { const i = r.indexOf(label); if (i > 0) return r[i - 1]; } return null; };
+  assert.equal(mark(2, 'Carreteras de alta velocidad o mucho tránsito'), '☒');
+  assert.equal(mark(2, 'Alto flujo tránsito peatonal'), '☒');
+  assert.equal(mark(2, 'Barrio potencialmente peligroso'), '☐');
+  assert.equal(mark(4, 'Caída a distinto nivel'), '☒');
+  assert.equal(mark(4, 'Contactos eléctricos (directo / indirecto, cortocircuito)'), '☒');
+  assert.equal(mark(4, 'Sustancias tóxicas'), '☐');
+  assert.equal(t[4].at(-1)[0], '☒');
+  assert.match(t[4].at(-1)[1], /Otros riesgos: .*Fatiga/);
+  assert.equal(t[5][2][0], 'Luis Tapia');
+  assert.equal(t[5][3][1], '9.711.806-K');
+  assert.match(t[6].flat().join(' '), /Trabajo nocturno/);
+  assert.match(t[6].flat().join(' '), /OT-9/);
+  const xml = loadDocx(out).files.get('word/document.xml').toString();
+  assert.ok((xml.match(/prevenzo_firma|rIdPrevenzo/g) ?? []).length >= 3, 'firma del supervisor y de los asistentes');
+});

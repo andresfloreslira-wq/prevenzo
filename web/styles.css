@@ -1460,3 +1460,8 @@ input.dz-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:n
 .ap-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:40px 16px;text-align:center;background:var(--surface);border-radius:14px;border:1px dashed var(--line)}
 .ap-empty span{font-size:36px}.ap-empty small{color:var(--muted)}
 @media (max-width:520px){.ap-card-go{display:none}}
+
+/* AST REG-SSTMA-012: vista previa de los «Riesgos previstos» que se marcarán en el Word */
+.ag-prev{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 25%,transparent)}
+.ag-prev>b{display:block;font-size:12.5px;margin-bottom:6px}
+.ag-prev-l{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;font-weight:600;color:var(--fg)}
