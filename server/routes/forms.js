@@ -237,7 +237,7 @@ function charlaData(ctx, charlaId, form) {
   } : ast;
   const guideDef = astForDoc?.guide ? GUIDES[astForDoc.guide.key] : null;
   const guide = guideDef ? guideDocData(guideDef, astForDoc, {
-    emitter: c.conducted_by_name, signature: c.relator_signature, date: fields.fecha, start: hour(c.performed_at), end: hour(ast.closed_at),
+    emitter: c.conducted_by_name, signature: c.relator_signature, date: fields.fecha, start: hour(c.performed_at), end: hour(ast.closed_at), site: fields.lugar,
     authorizer: ast.authorized_by_name ? {
       name: ast.authorized_by_name, signature: ast.auth_signature, time: hour(ast.authorized_at), note: ast.auth_note,
       prevention: ['prevencionista', 'admin_org'].includes(ctx.db.prepare('SELECT role FROM users WHERE id = ?').get(ast.authorized_by)?.role),

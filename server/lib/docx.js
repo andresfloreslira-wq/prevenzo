@@ -510,6 +510,13 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
 
   for (const table of tables) {
     const rows = table.rows.map((r) => ({ row: r, cells: r.cells.map((c) => ({ cell: c, boxes: boxesOf(c.node) })) }));
+    // Casilla sola en su celda (☐) con el texto en la celda de al lado, como en REG-SSTMA-012: la casilla toma ese texto.
+    for (const r of rows) {
+      r.cells.forEach((c, i) => {
+        const next = r.cells[i + 1];
+        if (c.boxes.length === 1 && !c.boxes[0].key && next && !next.boxes.length && next.cell.text) { c.boxes[0].key = norm(next.cell.text); c.boxes[0].label = next.cell.text; next.cell.labelOfBox = true; }
+      });
+    }
     const all = rows.flatMap((r) => r.cells.flatMap((c) => c.boxes));
     // Sección dueña de la tabla: la que reconoce más casillas (decide de quién es un «Otro» repetido en varias secciones).
     const score = (s) => all.filter((b) => b.key !== 'otro' && s.allSet.has(b.key)).length;
@@ -573,6 +580,8 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
         // «FECHA ___ / ___ / _____»: la etiqueta se compara sin su línea para escribir.
         const key = norm(c.cell.text).replace(/[\s/\-]+$/, '');
         if (!key) continue;
+        // El texto de una casilla solo se escribe si es un dato pedido (p. ej. «Otros riesgos: …»).
+        if (c.cell.labelOfBox && !wanted.some((x) => !x.done && x.keys.includes(key))) continue;
         const next = r.cells[r.cells.indexOf(c) + 1]?.cell;
         const w = wanted.find((x) => !x.done && x.keys.includes(key) && (!x.side || next));
         if (w) {
@@ -606,10 +615,10 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
     }
 
     // Pasos de la tarea: usa las filas numeradas del formato y agrega filas iguales si faltan.
-    const sh = rows.findIndex((r) => r.cells.some((c) => /^paso\b/.test(norm(c.cell.text))) && r.cells.some((c) => /^control\b/.test(norm(c.cell.text))));
+    const sh = rows.findIndex((r) => r.cells.some((c) => /^(paso|etapas?)\b/.test(norm(c.cell.text))) && r.cells.some((c) => /^(control|medidas)\b/.test(norm(c.cell.text))));
     if (sh >= 0 && g.steps?.length) {
       const hc = rows[sh].cells.map((c) => norm(c.cell.text));
-      const at = { num: hc.findIndex((h) => /^(n°|n º|no|nro|n|#)$/.test(h)), text: hc.findIndex((h) => /^paso\b/.test(h)), risk: hc.findIndex((h) => /^(riesgo|peligro)/.test(h)), control: hc.findIndex((h) => /^control\b/.test(h)) };
+      const at = { num: hc.findIndex((h) => /^(n°|n º|no|nro|n|#)$/.test(h)), text: hc.findIndex((h) => /^(paso|etapas?)\b/.test(h)), risk: hc.findIndex((h) => /^(riesgo|peligro)/.test(h)), control: hc.findIndex((h) => /^(control|medidas)\b/.test(h)) };
       const free = table.rows.slice(sh + 1).filter((r) => r.cells.length === hc.length && r.cells[at.text]?.text === '');
       if (free.length) {
         const template = clone(free.at(-1).node);
