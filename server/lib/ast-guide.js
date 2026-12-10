@@ -224,6 +224,8 @@ const ALUMBRADO_LC = {
   name: 'Alumbrado público (REG-SSTMA-012)',
   format_code: 'REG-SSTMA-012',
   word_file: 'REG-SSTMA-012.docx',
+  // Registro de charlas de B&M: se activa junto con la AST.
+  charla_file: { file: 'B&M-SGI-HSEQ-F019.docx', name: 'B&M-SGI-HSEQ-F019 · Registro de asistencia a charlas y capacitaciones' },
   // Solo lo que pide el Word: el permiso de trabajo. Turno y clima no se preguntan (el turno sale de la hora).
   fields: [{ k: 'permiso', label: 'Nº de permiso de trabajo' }],
   ask_shift: false,

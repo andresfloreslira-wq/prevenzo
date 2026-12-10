@@ -178,3 +178,25 @@ async function loginCookie(email) {
   cookies[email] = res.headers.get('set-cookie').split(';')[0];
   return cookies[email];
 }
+
+test('B&M-SGI-HSEQ-F019: charla con hora término, área, tipo marcado, horas, total HH y firma del relator', async () => {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const file = new URL('../server/formats/B&M-SGI-HSEQ-F019.docx', import.meta.url);
+  if (!existsSync(file)) return;
+  const { analyzeDocx, fillDocx, loadDocx, tablesOf } = await import('../server/lib/docx.js');
+  const word = readFileSync(file);
+  const a = analyzeDocx(word);
+  assert.equal(a.attendees.columns.horas, 5);
+  const out = fillDocx(word, { fields: a.fields, marks: a.marks, attendees: a.attendees, rules: {} }, {
+    fields: { temas: 'Uso de arnés', fecha: '10-12-2026', hora: '20:15', duracion: '15 min', relator: 'Andrés Flores', cargo: 'Prevencionista de riesgos' },
+    attendees: [{ name: 'Luis Tapia', rut: '1-9', horas: '0,25' }],
+    guide: {
+      cells: [{ labels: ['Hora término'], value: '20:30' }, { labels: ['Área / faena'], value: 'Las Condes' }, { labels: ['Total horas hombre (HH)'], value: '0,25', side: true }],
+      sections: [{ all: ['Charla de 5 minutos', 'Inducción'], on: ['Charla de 5 minutos'] }],
+      inline: [{ label: 'N° de asistentes', value: '1' }],
+      signs: [{ labels: ['Firma del relator'], name: 'Andrés Flores', cargo: 'Prevencionista de riesgos', date: '10-12-2026' }],
+    },
+  });
+  const all = tablesOf(loadDocx(out).root).flatMap((t) => t.rows.flatMap((r) => r.cells.map((c) => c.text.replace(/\s+/g, ' ').trim()))).join(' | ');
+  for (const s of ['HORA TÉRMINO 20:30', 'Las Condes', '☒ Charla de 5 minutos', '0,25', 'N° de asistentes: 1', 'Nombre: Andrés Flores', 'Cargo: Prevencionista de riesgos', 'Fecha: 10-12-2026']) assert.ok(all.includes(s), s);
+});
