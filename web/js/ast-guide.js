@@ -9,9 +9,9 @@ import { busy, closeButton, closeDrawer, openDrawer, showError, startGps, toast 
 import { createSigPad } from './sigpad.js';
 import { siteOptions } from './views/shared.js';
 
-const FORM = ['work', 'place', 'risks', 'epp', 'checks', 'steps'];
-const TITLES = { work: 'El trabajo', place: 'El lugar hoy', risks: 'Riesgos y medidas', epp: 'Protección personal', checks: 'Antes de iniciar', steps: 'Pasos de la tarea' };
-const NEXT = { work: 'Siguiente: el lugar', place: 'Siguiente: riesgos', risks: 'Siguiente: EPP', epp: 'Siguiente: verificación', checks: 'Siguiente: pasos', steps: 'Siguiente: cuadrilla' };
+const FORM_ALL = ['work', 'place', 'risks', 'epp', 'checks', 'steps'];
+const TITLES = { work: 'El trabajo', place: 'El lugar hoy', risks: 'Riesgos y medidas', epp: 'Protección personal', checks: 'Antes de iniciar', steps: 'Etapas de la tarea' };
+const NEXT_TO = { place: 'Siguiente: el lugar', risks: 'Siguiente: riesgos', epp: 'Siguiente: EPP', checks: 'Siguiente: verificación', steps: 'Siguiente: etapas', pick: 'Siguiente: cuadrilla' };
 
 // Lo que se marcará solo en «Riesgos previstos» del Word, según los riesgos y el trabajo elegidos (didáctico).
 function prevMarksFor(guide, riskIds, typeIds) {
@@ -24,6 +24,9 @@ function prevMarksFor(guide, riskIds, typeIds) {
 
 export function openGuidedAst(onDone, { workers, meta, preset = {}, pickView, signView, filterPick, openFull }) {
   const guide = meta.guide;
+  // Pasos de la guía: un formato puede omitir los que su Word no tiene (p. ej. EPP y verificación en REG-SSTMA-012).
+  const FORM = FORM_ALL.filter((x) => !(guide.skip ?? []).includes(x));
+  const NEXT = Object.fromEntries(FORM.map((x, i) => [x, NEXT_TO[FORM[i + 1] ?? 'pick']]));
   const riskOf = (id) => guide.risks.find((r) => r.id === id);
   const activeSites = state.sites.filter((s) => s.active);
   const hour = new Date().getHours();
