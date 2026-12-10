@@ -112,6 +112,12 @@ function detectAttendees(table, t) {
       empresa: col(/^(razon social|empresa)/),
       firma: col(/^firma/),
     };
+    // Formato con dos grupos de columnas en la misma fila (NOMBRE | RUT | FIRMA | NOMBRE | RUT | FIRMA): se usan ambos.
+    const name2 = head.findIndex((h, i) => i > nameCol && /^(nombres?( y apellidos?)?|nombre completo|nombre)$/.test(h));
+    if (name2 > 0) {
+      const col2 = (re) => { const i = head.findIndex((h, k) => k > name2 && re.test(h)); return i < 0 ? null : i; };
+      columns.second = { name: name2, rut: col2(/^r ?u ?t$/), cargo: col2(/^cargo/), empresa: col2(/^(razon social|empresa)/), firma: col2(/^firma/) };
+    }
     const width = table.rows[r].cells.length;
     const rows = [];
     for (let k = r + 1; k < table.rows.length; k++) {
@@ -724,9 +730,15 @@ export function fillDocx(buf, mapping, data) {
     const parent = table.node;
     let insertAfter = lastRow;
     const template = clone(lastRow);
-    data.attendees.forEach((a, i) => {
+    // Con dos grupos de columnas: primero se llena la izquierda, luego la derecha y, si faltan, se agregan filas.
+    const two = att.columns.second;
+    const cap = att.rows.length * (two ? 2 : 1);
+    data.attendees.forEach((a, n) => {
+      const right = Boolean(two) && n >= att.rows.length && n < cap;
+      const i = right ? n - att.rows.length : n < att.rows.length ? n : n - (cap - att.rows.length);
+      const cols = right ? two : att.columns;
       let rowNode;
-      if (i < att.rows.length) rowNode = table.rows[att.rows[i]].node;
+      if (right || i < att.rows.length) rowNode = table.rows[att.rows[i]].node;
       else {
         rowNode = blankRow(template);
         parent.children.splice(parent.children.indexOf(insertAfter) + 1, 0, rowNode);
@@ -734,12 +746,12 @@ export function fillDocx(buf, mapping, data) {
       insertAfter = rowNode;
       const tcs = kids(rowNode, 'w:tc');
       const put = (col, value) => { if (col !== null && col !== undefined && value) setCellText(tcs[col], value); };
-      if (att.columns.num !== null && att.columns.num !== undefined && i >= att.rows.length) put(att.columns.num, String(i + 1));
-      put(att.columns.name, a.name);
-      put(att.columns.rut, a.rut);
-      put(att.columns.cargo, a.cargo);
-      put(att.columns.empresa, a.empresa);
-      if (att.columns.firma !== null && att.columns.firma !== undefined) putImage(tcs[att.columns.firma], dataUrlPng(a.firma), 3.5, 1);
+      if (!right && att.columns.num !== null && att.columns.num !== undefined && i >= att.rows.length) put(att.columns.num, String(i + 1));
+      put(cols.name, a.name);
+      put(cols.rut, a.rut);
+      put(cols.cargo, a.cargo);
+      put(cols.empresa, a.empresa);
+      if (cols.firma !== null && cols.firma !== undefined) putImage(tcs[cols.firma], dataUrlPng(a.firma), 3.5, 1);
     });
   }
 
