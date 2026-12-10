@@ -184,7 +184,7 @@ async function openNew(onDone) {
   let pre = { charlas: [], ast_worker_ids: [], charla_worker_ids: [] };
   const loadAsts = async () => {
     try {
-      const r = draft.site_id ? await api.get(`/api/permits/ast-options?site=${draft.site_id}`) : { asts: [] };
+      const r = draft.site_id ? await api.get(`/api/permits/ast-options?site=${draft.site_id}&type=${encodeURIComponent(draft.type ?? '')}`) : { asts: [] };
       asts = r.asts; pre = { charlas: r.charlas ?? [], ast_worker_ids: r.ast_worker_ids ?? [], charla_worker_ids: r.charla_worker_ids ?? [] };
     } catch { asts = []; }
   };

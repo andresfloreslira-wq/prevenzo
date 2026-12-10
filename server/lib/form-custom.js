@@ -65,6 +65,7 @@ function shapeType(t, extra) {
   out.requiredDoc = out.requiredDocs[0] ?? undefined;
   out.requiresAst = out.requiresAst !== false;
   out.requiresCharla = out.requiresCharla !== false;
+  out.checklists = out.checklists ?? [];
   return out;
 }
 
@@ -74,10 +75,10 @@ export function permitTypesFor(db, orgId) {
   for (const [k, t] of Object.entries(PERMIT_TYPES)) {
     const c = custom[k];
     out[k] = c
-      ? shapeType(t, { name: c.name || t.name, checklist: c.checklist?.length ? c.checklist : t.checklist, sections: c.sections ?? [], requiredDoc: c.requiredDoc ?? t.requiredDoc, requiredDocs: c.requiredDocs ?? (c.requiredDoc !== undefined ? [] : t.requiredDocs), requiresAst: c.requiresAst, requiresCharla: c.requiresCharla, disabled: Boolean(c.disabled), removed: Boolean(c.removed), customized: !c.untouched, builtin: true })
+      ? shapeType(t, { name: c.name || t.name, checklist: c.checklist?.length ? c.checklist : t.checklist, sections: c.sections ?? [], requiredDoc: c.requiredDoc ?? t.requiredDoc, requiredDocs: c.requiredDocs ?? (c.requiredDoc !== undefined ? [] : t.requiredDocs), requiresAst: c.requiresAst, requiresCharla: c.requiresCharla, checklists: c.checklists ?? [], disabled: Boolean(c.disabled), removed: Boolean(c.removed), customized: !c.untouched, builtin: true })
       : shapeType(t, { builtin: true });
   }
-  for (const [k, c] of Object.entries(custom)) if (!PERMIT_TYPES[k]) out[k] = shapeType({ name: c.name, checklist: c.checklist, sections: c.sections ?? [], measurements: [], requiredDoc: c.requiredDoc || undefined, requiredDocs: c.requiredDocs ?? [] }, { requiresAst: c.requiresAst, requiresCharla: c.requiresCharla, disabled: Boolean(c.disabled), removed: Boolean(c.removed), customized: true, builtin: false });
+  for (const [k, c] of Object.entries(custom)) if (!PERMIT_TYPES[k]) out[k] = shapeType({ name: c.name, checklist: c.checklist, sections: c.sections ?? [], measurements: [], requiredDoc: c.requiredDoc || undefined, requiredDocs: c.requiredDocs ?? [] }, { requiresAst: c.requiresAst, requiresCharla: c.requiresCharla, checklists: c.checklists ?? [], disabled: Boolean(c.disabled), removed: Boolean(c.removed), customized: true, builtin: false });
   return out;
 }
 export const activePermitTypes = (db, orgId) => Object.fromEntries(Object.entries(permitTypesFor(db, orgId)).filter(([, t]) => !t.disabled));
@@ -114,7 +115,11 @@ export function cleanPermitCustom(key, b) {
   }).filter(Boolean);
   const requiredDocs = [...new Set([...(Array.isArray(b.requiredDocs) ? b.requiredDocs : []), ...(b.requiredDoc ? [b.requiredDoc] : [])].map((d) => text(d, 80)).filter(Boolean))].slice(0, 10);
   const docs = b.requiredDocs === undefined && b.requiredDoc === undefined && base?.requiredDoc ? [base.requiredDoc] : requiredDocs;
-  return { name, checklist, sections, requiredDoc: docs[0] ?? '', requiredDocs: docs, requiresAst: b.requiresAst !== false, requiresCharla: b.requiresCharla !== false, disabled: b.disabled === true };
+  // Checklists de terreno que el tipo de permiso exige, cada cuántos días (1 = el mismo día, 7 = una vez a la semana).
+  const pchecks = (Array.isArray(b.checklists) ? b.checklists : []).slice(0, 10)
+    .map((x) => ({ template_id: text(x?.template_id, 60), days: Math.min(31, Math.max(1, Math.round(Number(x?.days) || 1))) }))
+    .filter((x) => x.template_id);
+  return { name, checklist, sections, requiredDoc: docs[0] ?? '', requiredDocs: docs, requiresAst: b.requiresAst !== false, requiresCharla: b.requiresCharla !== false, disabled: b.disabled === true, checklists: pchecks };
 }
 
 // Documentos que todo ejecutante debe tener al día para cualquier permiso (además de los del tipo).
@@ -139,6 +144,14 @@ export function permitChecklistRules(db, orgId) {
   const ids = load(db, orgId, 'permit_rules').checklists?.template_ids ?? [];
   const names = new Map(db.prepare('SELECT id, name FROM templates WHERE org_id = ?').all(orgId).map((t) => [t.id, t.name]));
   return { templates: ids.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id) })) };
+}
+// Checklists exigidos para un tipo de permiso: los de todo permiso (del día) más los del tipo, con su frecuencia.
+export function permitChecklistsFor(db, orgId, type) {
+  const base = permitChecklistRules(db, orgId).templates.map((t) => ({ ...t, days: 1 }));
+  const names = new Map(db.prepare('SELECT id, name FROM templates WHERE org_id = ? AND COALESCE(archived, 0) = 0').all(orgId).map((t) => [t.id, t.name]));
+  const own = (type?.checklists ?? []).filter((x) => names.has(x.template_id) && !base.some((b) => b.id === x.template_id))
+    .map((x) => ({ id: x.template_id, name: names.get(x.template_id), days: x.days }));
+  return [...base, ...own];
 }
 export function cleanPermitChecklistRules(db, orgId, b) {
   const valid = new Set(db.prepare('SELECT id FROM templates WHERE org_id = ?').all(orgId).map((t) => t.id));

@@ -1,5 +1,5 @@
 // Guarda la aplicación para abrirla sin señal. Los datos (/api) nunca se guardan aquí.
-const CACHE = 'prevenzo-shell-v77';
+const CACHE = 'prevenzo-shell-v78';
 const CORE = [
   '/', '/styles.css', '/fonts/inter.woff2', '/fonts/jakarta.woff2', '/icon.svg', '/logo.svg', '/logo-horizontal.svg', '/manifest.webmanifest', '/report.js',
   '/js/app.js', '/js/api.js', '/js/forms-editor.js', '/js/img.js', '/js/map.js', '/js/offline.js', '/js/refs.js', '/js/sigpad.js', '/js/state.js', '/js/ui.js', '/js/util.js',

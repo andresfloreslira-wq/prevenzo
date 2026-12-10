@@ -37,3 +37,23 @@ test('sin los checklists del día exigidos no se solicita el permiso; hechos, s�
   res = await sup.post('/api/permits', permit());
   assert.equal(res.status, 201, res.text);
 });
+
+test('un tipo de permiso exige su checklist 1 vez a la semana (el de hace 3 días sirve, en cualquier obra)', async () => {
+  await prev.put('/api/form-custom/permit-checklists', { template_ids: [] });
+  const tpl2 = (await sup.get('/api/templates')).json.templates.find((t) => t.id !== tpl.id && t.items.length && !(t.fields ?? []).length);
+  const base = PERMIT_TYPES.caliente;
+  const r = await prev.put('/api/form-custom/permits/caliente', { name: base.name, checklist: base.checklist, checklists: [{ template_id: tpl2.id, days: 7 }] });
+  assert.equal(r.status, 200, r.text);
+  const fc = await prev.get('/api/form-custom');
+  assert.deepEqual(fc.json.permits.find((p) => p.key === 'caliente').checklists, [{ template_id: tpl2.id, days: 7 }]);
+  let res = await sup.post('/api/permits', permit());
+  assert.equal(res.status, 409);
+  assert.match(res.json.error, /Falta el checklist de la semana/);
+  const answers = tpl2.items.map((it) => ({ item_id: it.id, result: 'cumple' }));
+  const other = sites[1] ?? sites[0];
+  const ins = await sup.post('/api/inspections', { id: randomUUID(), site_id: other.id, template_id: tpl2.id, answers, performed_at: new Date(Date.now() - 3 * 86400000).toISOString() });
+  assert.equal(ins.status, 201, ins.text);
+  res = await sup.post('/api/permits', permit());
+  assert.equal(res.status, 201, res.text);
+  await prev.put('/api/form-custom/permits/caliente', { reset: true });
+});
