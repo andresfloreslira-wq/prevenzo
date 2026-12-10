@@ -521,14 +521,32 @@ function fillGuide(root, tables, g, { putImage, valueRPr, written }) {
     for (const node of findAll(root, 'w:body')[0]?.children ?? []) {
       if (node.name === 'w:p') { const t = norm(textOf(node)); if (t) hit = t === norm(b.after); continue; }
       if (node.name !== 'w:tbl' || !hit) continue;
-      let cells = kids(node, 'w:tr').map((tr) => kid(tr, 'w:tc')).filter((tc) => tc && textOf(tc).trim() === '');
-      // Tabla con columnas (Tipo | Acción acordada | Responsable…): el texto va en la columna «Acción», una línea por fila.
-      if (!cells.length) {
-        const trs = kids(node, 'w:tr'); const head = kids(trs[0], 'w:tc'); const col = head.findIndex((tc) => /accion|descripcion|detalle|observacion/.test(norm(textOf(tc))));
-        if (col >= 0) cells = trs.slice(1).map((tr) => kids(tr, 'w:tc')[col]).filter((tc) => tc && textOf(tc).trim() === '');
-      }
+      // Tabla con columnas (N° ítem | Hallazgo | Acción… o Tipo | Acción acordada…): el texto va en la columna del hallazgo o de la acción.
+      const trs = kids(node, 'w:tr'); const head = trs.length > 1 ? kids(trs[0], 'w:tc').map((tc) => norm(textOf(tc))) : [];
+      const col = [/^hallazgo|desviacion/, /accion|descripcion|detalle|observacion/].map((rx) => head.findIndex((h) => rx.test(h))).find((i) => i >= 0) ?? -1;
+      const cells = col >= 0 ? trs.slice(1).map((tr) => kids(tr, 'w:tc')[col]).filter((tc) => tc && textOf(tc).trim() === '')
+        : trs.map((tr) => kid(tr, 'w:tc')).filter((tc) => tc && textOf(tc).trim() === '');
       const lines = String(b.text).split('\n').map((l) => l.trim()).filter(Boolean);
       cells.forEach((tc, i) => { const line = i === cells.length - 1 ? lines.slice(i).join(' · ') : lines[i]; if (line) setCellText(tc, line); });
+      break;
+    }
+  }
+
+  // Registro por filas (p. ej. F034: N° | Herramienta | Código | Estado ☐ Apta ☐ No apta | Color | Observación): una fila por respuesta.
+  if (g.tool_rows?.length) {
+    for (const table of tables) {
+      const hi = table.rows.findIndex((r) => r.cells.some((c) => /herramienta|equipo|elemento/.test(norm(c.text))) && r.cells.some((c) => /estado/.test(norm(c.text))));
+      if (hi < 0) continue;
+      const head = table.rows[hi].cells; const colOf = (rx) => head.find((c) => rx.test(norm(c.text)))?.gridStart;
+      const cName = colOf(/herramienta|equipo|elemento/), cState = colOf(/estado/), cColor = colOf(/color/), cNote = colOf(/observ/);
+      const free = table.rows.slice(hi + 1).filter((r) => { const nc = cellAt([r], 0, cName); return nc && nc.text.trim() === '' && /^\d+$/.test(r.cells[0]?.text.trim() ?? ''); });
+      g.tool_rows.slice(0, free.length).forEach((t, i) => {
+        const r = free[i]; const at = (col) => (col === undefined ? null : cellAt([r], 0, col));
+        if (at(cName)) { setCellText(at(cName).node, t.name); written.add(at(cName).node); }
+        const st = at(cState); if (st) { const b = boxesOf(st.node).find((x) => (t.ok ? /^apta|^bueno|^si/.test(x.key) && !/no/.test(x.key) : /^no/.test(x.key))); if (b) tick(b); }
+        if (t.color && at(cColor)) setCellText(at(cColor).node, t.ok ? t.color : '—');
+        if (t.note && at(cNote)) setCellText(at(cNote).node, t.note);
+      });
       break;
     }
   }
