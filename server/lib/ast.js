@@ -181,6 +181,8 @@ export function parseAiSteps(answer) {
 // n.critical: avisos de seguridad que no pueden depender del módulo de avisos (AST por autorizar, cambio de
 // sector). Si la empresa no tiene el canal de correo de avisos, se envía igual con el correo de la plataforma
 // (queueMail), una sola vez (solo cuando el aviso de la campana es nuevo).
+// n.only: 'app'  → solo la campana de la app (sin correo ni WhatsApp): quienes revisan o autorizan.
+//         'mail' → solo correo (sin campana ni WhatsApp): el respaldo para quien hizo el registro.
 export function notifyUsers(db, orgId, users, n) {
   const cfg = getIntegrations(db, orgId);
   const external = hasModule(db.prepare('SELECT modules FROM organizations WHERE id = ?').get(orgId), 'avisos');
@@ -191,19 +193,35 @@ export function notifyUsers(db, orgId, users, n) {
     if (!u || seen.has(u.id)) continue;
     seen.add(u.id);
     const wantsMail = Boolean(u.notify_email && u.email && !undeliverable(u.email));
-    const channels = ['app'];
-    if (orgMail && wantsMail) channels.push('email');
-    if (external && whatsappReady(cfg) && u.notify_whatsapp && normalizePhone(u.phone)) channels.push('whatsapp');
+    const channels = n.only === 'mail' ? [] : ['app'];
+    if (n.only !== 'app') {
+      if (orgMail && wantsMail) channels.push('email');
+      if (n.only !== 'mail' && external && whatsappReady(cfg) && u.notify_whatsapp && normalizePhone(u.phone)) channels.push('whatsapp');
+    }
     for (const channel of channels) {
       const ch = db.prepare(`INSERT OR IGNORE INTO notifications (org_id, user_id, channel, topic, ref_id, ref_key, title, body, link) VALUES (?,?,?,?,?,?,?,?,?)`)
         .run(orgId, u.id, channel, n.topic, n.refId, n.refKey ?? '', n.title.slice(0, 200), n.body.slice(0, 1000), n.link ?? null).changes;
       added += ch;
-      if (channel === 'app' && ch && n.critical && !orgMail && wantsMail) {
+      if (channel === 'app' && ch && n.critical && n.only !== 'app' && !orgMail && wantsMail) {
         try { queueMail(db, { to: u.email, kind: 'aviso', subject: n.title.slice(0, 200), text: `${n.body}\n\n${appUrl()}/${n.link ?? ''}` }); } catch (err) { console.error('Aviso por correo:', err); }
       }
     }
+    // Respaldo solo por correo y la empresa no tiene correo propio de avisos: sale con el correo de la plataforma.
+    if (n.only === 'mail' && !orgMail && wantsMail) {
+      try { if (queueMail(db, { to: u.email, kind: 'respaldo', subject: n.title.slice(0, 200), text: `${n.body}\n\n${appUrl()}/${n.link ?? ''}` })) added += 1; } catch (err) { console.error('Respaldo por correo:', err); }
+    }
   }
   return added;
+}
+
+/**
+ * Respaldo por correo para quien hizo el registro, y para nadie más.
+ * Los correos de AST, permisos y cambios de sector ya no se reparten a prevención y supervisores:
+ * ellos se enteran por la campana de la app (notifyUsers con only: 'app').
+ */
+export function notifyAuthor(db, orgId, userId, n) {
+  const u = db.prepare('SELECT id, email, full_name, role, phone, notify_email, notify_whatsapp FROM users WHERE id = ? AND org_id = ? AND active = 1').get(userId, orgId);
+  return u ? notifyUsers(db, orgId, [u], { ...n, only: 'mail' }) : 0;
 }
 
 // Prevención (prevencionistas y administradores) y supervisores de la obra (con la obra asignada, o sin

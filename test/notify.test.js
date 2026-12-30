@@ -15,12 +15,16 @@ let admin;
 const sentMail = [];
 const sentWa = [];
 const realSenders = { ...senders };
+const SUP_MAIL = 'jmunoz@constructora-real.cl';
+const PREV_MAIL = 'prevencion@constructora-real.cl';
 
 before(async () => {
   app = await startServer();
   prev = await app.client('prevencion@demo.hseq.cl');
   sup = await app.client('munoz@demo.hseq.cl');
   admin = await app.client('admin@demo.hseq.cl');
+  // Los correos de demostración (@demo.hseq.cl) no se envían: para probar el envío se les pone un correo real.
+  for (const [demo, real] of [['munoz@demo.hseq.cl', SUP_MAIL], ['prevencion@demo.hseq.cl', PREV_MAIL]]) app.db.prepare('UPDATE users SET email = ? WHERE email = ?').run(real, demo);
   senders.email = async (cfg, msg) => { sentMail.push({ cfg, msg }); return { ok: true }; };
   senders.whatsapp = async (cfg, msg) => { sentWa.push({ cfg, msg }); return { ok: true }; };
 });
@@ -151,9 +155,9 @@ test('envío por correo y WhatsApp según preferencias de cada usuario', async (
   sentWa.length = 0;
   const r = await dispatch(app.db, { senders });
   assert.ok(r.sent > 0);
-  assert.ok(sentMail.some((m) => m.msg.to === 'munoz@demo.hseq.cl' && /vencida/.test(m.msg.subject)));
+  assert.ok(sentMail.some((m) => m.msg.to === SUP_MAIL && /vencida/.test(m.msg.subject)));
   assert.ok(sentWa.some((m) => m.msg.to === '56911112222'));
-  assert.ok(!sentMail.some((m) => m.msg.to === 'prevencion@demo.hseq.cl')); // lo desactivó
+  assert.ok(!sentMail.some((m) => m.msg.to === PREV_MAIL)); // lo desactivó
   assert.ok(sentMail.every((m) => m.cfg.pass === 'secreto-1'));
   // No se reenvía.
   assert.equal((await dispatch(app.db, { senders })).sent, 0);
@@ -175,7 +179,7 @@ test('prueba de canal y ejecución manual', async () => {
   sentMail.length = 0;
   const r = await prev.post('/api/config/notifications/test', { channel: 'email' });
   assert.equal(r.status, 200);
-  assert.equal(sentMail[0].msg.to, 'prevencion@demo.hseq.cl');
+  assert.equal(sentMail[0].msg.to, PREV_MAIL);
   const wa = await prev.post('/api/config/notifications/test', { channel: 'whatsapp' });
   assert.equal(wa.status, 502); // sin teléfono propio
   assert.match(wa.json.error, /teléfono/);
