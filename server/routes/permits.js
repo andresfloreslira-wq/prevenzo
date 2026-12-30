@@ -10,7 +10,7 @@ import { formatRut } from '../lib/rut.js';
 import { readGps } from '../lib/gps-block.js';
 import { MAX_HOURS, displayStatus, fillItems, itemIssues, measurementOk, mergeSections, sectionIssues } from '../lib/permits.js';
 import { activePermitTypes, permitChecklistsFor, permitDocRules, permitTypesFor } from '../lib/form-custom.js';
-import { AST_OK, AST_STATUS, astForPermit, astsOfDay, fieldRecipients, localDay, locationHistory, notifyUsers, permitChecklistPrereqs, permitPrereqs } from '../lib/ast.js';
+import { AST_OK, AST_STATUS, astForPermit, astsOfDay, fieldRecipients, localDay, locationHistory, notifyAuthor, notifyUsers, permitChecklistPrereqs, permitPrereqs } from '../lib/ast.js';
 import { cargoPermsOf } from '../lib/cargos.js';
 import { listArchive, tryArchive } from '../lib/doc-archive.js';
 import { permitDocHtml } from '../lib/field-docs.js';
@@ -179,14 +179,17 @@ function requireAst(ctx, astId, siteId) {
   return a;
 }
 
-// Decisión: le llega a quien solicitó y a prevención (que siempre tiene visión de todo).
+// Decisión: le llega a quien solicitó (campana y correo) y a prevención, que siempre tiene visión de todo,
+// solo en la campana de la app: el correo va únicamente a quien hizo el registro.
 function notifyDecision(ctx, p, status, note = '') {
   const users = ctx.db.prepare(`SELECT id, email, full_name, role, phone, notify_email, notify_whatsapp FROM users
     WHERE org_id = ? AND active = 1 AND (id = ? OR role = 'prevencionista') AND id <> ?`).all(ctx.user.org_id, p.requested_by, ctx.user.id);
-  notifyUsers(ctx.db, ctx.user.org_id, users, {
+  const n = {
     topic: `permit_${status}`, refId: p.id, link: `#/permisos?p=${p.id}`,
     title: `Permiso ${p.code} ${status}`, body: `${ctx.user.full_name} ${status === 'aprobado' ? 'autorizó' : 'rechazó'} el permiso ${p.code}.${note ? ` Motivo: ${note}` : ''}`,
-  });
+  };
+  notifyUsers(ctx.db, ctx.user.org_id, users.filter((u) => u.id === p.requested_by), n);
+  notifyUsers(ctx.db, ctx.user.org_id, users.filter((u) => u.id !== p.requested_by), { ...n, only: 'app' });
 }
 
 export default function register(router) {
@@ -278,12 +281,18 @@ export default function register(router) {
       addEvent(ctx, id, null, 'solicitado', 'Permiso solicitado');
       return { id, number, code: permitCode(number) };
     });
-    // Le llega a quien revisa y autoriza (y siempre a prevención), con la AST y la charla del equipo.
+    // Le llega a quien revisa y autoriza (y siempre a prevención), con la AST y la charla del equipo: solo en la
+    // campana de la app. El correo de respaldo va únicamente a quien solicitó el permiso.
     const ast = pre.asts[0];
     const charla = pre.charlas[0];
     const reviewers = permitReviewers(ctx.db, ctx.user.org_id, site.id, { exceptId: ctx.user.id });
+    notifyAuthor(ctx.db, ctx.user.org_id, ctx.user.id, {
+      topic: 'permit_copy', refId: id, link: `#/permisos?p=${id}`,
+      title: `Respaldo de tu registro: permiso ${created.code} solicitado · ${type.name}`,
+      body: `Solicitaste ${type.name} en ${site.name}${b.area ? ` (${String(b.area).slice(0, 80)})` : ''} para ${workers.length} ejecutante(s).${ast ? ` AST: ${ast.topic}.` : ''}${charla ? ` Charla 5 min: ${charla.topic}.` : ''} Quedó en revisión: el trabajo no parte hasta que lo autoricen.`,
+    });
     notifyUsers(ctx.db, ctx.user.org_id, reviewers, {
-      topic: 'permit_request', refId: id, link: `#/permisos?p=${id}`,
+      topic: 'permit_request', refId: id, link: `#/permisos?p=${id}`, only: 'app',
       title: `Permiso ${created.code} por revisar: ${type.name}`,
       body: `${ctx.user.full_name} solicitó ${type.name} en ${site.name}${b.area ? ` (${String(b.area).slice(0, 80)})` : ''} para ${workers.length} ejecutante(s).${ast ? ` AST: ${ast.topic}${ast.status === 'pendiente_autorizacion' ? ' (por autorizar)' : ''}.` : ''}${charla ? ` Charla 5 min: ${charla.topic}.` : ''} Revisa y autoriza.`,
     });
@@ -373,8 +382,12 @@ export default function register(router) {
       addEvent(ctx, p.id, p.status, 'cambio_sector', `Nuevo sector: ${sector}${note ? ` · ${note}` : ''}`);
     });
     const code = permitCode(p.number);
+    notifyAuthor(ctx.db, ctx.user.org_id, ctx.user.id, {
+      topic: 'permit_location_copy', refId: p.id, refKey: String(changeId), link: `#/permisos?p=${p.id}`,
+      title: `Respaldo de tu registro: cambio de sector · permiso ${code}`, body: `${p.site_name} · informaste el nuevo sector: ${sector}.${gps.lat !== null ? ' Con GPS.' : ''}`,
+    });
     notifyUsers(ctx.db, ctx.user.org_id, fieldRecipients(ctx.db, ctx.user.org_id, p.site_id, { exceptId: ctx.user.id }), {
-      topic: 'permit_location', refId: p.id, refKey: String(changeId), link: `#/permisos?p=${p.id}`, critical: true,
+      topic: 'permit_location', refId: p.id, refKey: String(changeId), link: `#/permisos?p=${p.id}`, critical: true, only: 'app',
       title: `Cambio de sector: permiso ${code}`, body: `${p.site_name} · nuevo sector: ${sector}. Informó ${ctx.user.full_name}.${gps.lat !== null ? ' Con GPS.' : ''}`,
     });
     return new Reply(201, { ok: true, locations: locationHistory(ctx.db, 'permit', p.id) });

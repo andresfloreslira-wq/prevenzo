@@ -17,7 +17,7 @@ import { listIper } from './iper.js';
 import { ACTIVITIES, iperEntries, libraryEntries, localAssist } from '../lib/ast-library.js';
 import {
   AST_STATUS, addAstEvent, astEvents, astTemplate, canAuthorize, charlaTopics, cleanAstBody, cleanDailyRules, dailyRules, fieldControl,
-  fieldRecipients, loadAstRecord, localDay, locationHistory, notifyUsers, parseAiSteps, saveDailyRules, workerDocs,
+  fieldRecipients, loadAstRecord, localDay, locationHistory, notifyAuthor, notifyUsers, parseAiSteps, saveDailyRules, workerDocs,
 } from '../lib/ast.js';
 import { listArchive, tryArchive } from '../lib/doc-archive.js';
 import { charlaDocHtml } from '../lib/field-docs.js';
@@ -236,8 +236,14 @@ export default function register(router) {
     let notified = 0;
     if (status === 'pendiente_autorizacion') {
       // Trabajo no rutinario: observación a prevención y a los supervisores de la obra. No se trabaja hasta que uno lo autorice.
+      // A ellos les llega solo la campana de la app; el correo de respaldo va únicamente a quien registró la AST.
+      notifyAuthor(ctx.db, ctx.user.org_id, ctx.user.id, {
+        topic: 'ast_copy', refId: id, link: `#/charlas?c=${id}`,
+        title: guided?.stopped ? `Respaldo de tu registro: trabajo DETENIDO · ${topic}` : `Respaldo de tu registro: AST por autorizar · ${topic}`,
+        body: `${site.name}${ast.area ? ` · ${ast.area}` : ''} · ${ast.description.slice(0, 300)} Registraste esta AST y quedó enviada a prevención y a la supervisión de la obra. El trabajo no está autorizado hasta que uno de ellos lo autorice.`,
+      });
       notified = notifyUsers(ctx.db, ctx.user.org_id, fieldRecipients(ctx.db, ctx.user.org_id, site.id, { exceptId: ctx.user.id }), {
-        topic: 'ast_authorization', refId: id, link: `#/charlas?c=${id}`, critical: true,
+        topic: 'ast_authorization', refId: id, link: `#/charlas?c=${id}`, critical: true, only: 'app',
         title: guided?.stopped ? `Trabajo DETENIDO: ${topic}` : `AST por autorizar: ${topic}`,
         body: guided?.stopped
           ? `${site.name} · ${ast.area} · ${ctx.user.full_name} aplicó la Política «Detenerse». ${guided.failed.length ? `Respondió NO a: ${guided.failed.join(' / ')}. ` : ''}${[...guided.guide.stop.motives, guided.guide.stop.note].filter(Boolean).join(' · ')}. El trabajo no se reanuda hasta que prevención o la supervisión lo autorice.`.slice(0, 900)
@@ -308,8 +314,13 @@ export default function register(router) {
         .run(ctx.user.org_id, 'ast', c.id, sector, note, gps.lat, gps.lon, gps.accuracy, gps.at, ctx.user.id).lastInsertRowid;
       addAstEvent(ctx.db, c.id, ctx.user.id, ast.status, 'cambio_sector', `Nuevo sector: ${sector}${note ? ` · ${note}` : ''}`);
     });
+    // Aviso solo en la campana para prevención y supervisión; el correo de respaldo, únicamente a quien informó el cambio.
+    notifyAuthor(ctx.db, ctx.user.org_id, ctx.user.id, {
+      topic: 'ast_location_copy', refId: c.id, refKey: String(changeId), link: `#/charlas?c=${c.id}`,
+      title: `Respaldo de tu registro: cambio de sector · ${c.topic}`, body: `${c.site_name} · informaste que el equipo se trasladó a: ${sector}.${gps.lat !== null ? ' Con GPS.' : ''}${note ? ` ${note}` : ''}`,
+    });
     notifyUsers(ctx.db, ctx.user.org_id, fieldRecipients(ctx.db, ctx.user.org_id, c.site_id, { exceptId: ctx.user.id }), {
-      topic: 'ast_location', refId: c.id, refKey: String(changeId), link: `#/charlas?c=${c.id}`, critical: true,
+      topic: 'ast_location', refId: c.id, refKey: String(changeId), link: `#/charlas?c=${c.id}`, critical: true, only: 'app',
       title: `Cambio de sector: ${c.topic}`, body: `${c.site_name} · el equipo se trasladó a: ${sector}. Informó ${ctx.user.full_name}.${gps.lat !== null ? ' Con GPS.' : ''}${note ? ` ${note}` : ''}`,
     });
     return new Reply(201, { ok: true, locations: locationHistory(ctx.db, 'ast', c.id) });
