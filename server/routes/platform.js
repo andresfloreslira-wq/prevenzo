@@ -16,6 +16,7 @@ import { dispatch, generateForOrg } from '../lib/notify.js';
 import { senders } from './notifications.js';
 import { emergencyWhenBlocked } from '../lib/emergency-policy.js';
 import { KIND_LABEL, aiMapping, formDetail, listForms, patchForm, uploadForm } from './forms.js';
+import { aiStatus, clearAiKey, saveAiKey, saveAiModel, testAi, validKey, validModel } from '../lib/ai-config.js';
 
 const ROLES = ['admin_org', 'prevencionista', 'supervisor', 'gerencia', 'mandante'];
 const P = { platform: true };
@@ -201,6 +202,36 @@ export default function register(router) {
       if (!active || temp || role !== user.role) ctx.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
     });
     return { id: user.id, temp_password: temp };
+  });
+
+  // ───────────── Inteligencia artificial (clave de Anthropic y modelo) ─────────────
+  // Estado: activa o no, de dónde sale la clave y sus últimos 4 caracteres. La clave completa nunca se devuelve.
+  router.add('GET', '/api/platform/ai', P, () => aiStatus());
+
+  // Guarda la clave (cifrada) y/o el modelo. { key?, model?, clear_key?: true }
+  router.add('PUT', '/api/platform/ai', P, (ctx) => {
+    const b = ctx.body ?? {};
+    if (b.key !== undefined && b.key !== null && b.key !== '') {
+      if (!validKey(b.key)) throw new HttpError(400, 'La clave no tiene el formato de Anthropic: empieza con «sk-ant-». Cópiala completa desde console.anthropic.com → API Keys.');
+      saveAiKey(b.key, ctx.user?.email ?? null);
+    } else if (b.clear_key === true) {
+      clearAiKey();
+    }
+    if (b.model !== undefined) {
+      if (b.model !== null && b.model !== '' && !validModel(b.model)) throw new HttpError(400, 'El modelo no es válido. Elige uno de la lista.');
+      saveAiModel(b.model || null);
+    }
+    return aiStatus();
+  });
+
+  // Prueba real contra Anthropic: clave, modelo, saldo y salida a internet. Con { key } prueba una clave antes de guardarla.
+  router.add('POST', '/api/platform/ai/test', P, async (ctx) => {
+    const b = ctx.body ?? {};
+    if (b.key && !validKey(b.key)) return { ok: false, error: 'La clave no tiene el formato de Anthropic (empieza con «sk-ant-»).', hint: 'Cópiala completa, sin espacios, desde console.anthropic.com → API Keys.' };
+    const opts = {};
+    if (b.key) opts.key = b.key.trim();
+    if (b.model && validModel(b.model)) opts.model = b.model.trim();
+    return testAi(opts);
   });
 
   // Respaldo completo de la base de datos (copia consistente aunque el sistema esté en uso).

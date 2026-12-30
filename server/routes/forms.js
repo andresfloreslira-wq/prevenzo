@@ -18,6 +18,7 @@ import { astTemplate, loadAstRecord } from '../lib/ast.js';
 import { GUIDES, guideDocData, guideFromFullAst, guideOf, guideSample, translateGuide } from '../lib/ast-guide.js';
 import { permitTypesFor } from '../lib/form-custom.js';
 import { aiEnabled, askClaude } from '../lib/sgi-ai.js';
+import { aiKey, aiModel } from '../lib/ai-config.js';
 import { extraDocData } from '../lib/form-fields.js';
 
 const KINDS = ['asistencia', 'ast', 'inspeccion', 'epp', 'permiso'];
@@ -171,8 +172,8 @@ export function patchForm(ctx, orgId, id, b) {
 
 // ───────────── IA opcional: propone el mapeo de formatos poco comunes ─────────────
 export async function aiMapping(ctx, orgId, id) {
-  const key = process.env.HSEQ_ANTHROPIC_API_KEY;
-  if (!key) throw new HttpError(503, 'La detección con IA no está activada en el servidor (falta HSEQ_ANTHROPIC_API_KEY).');
+  const key = aiKey();
+  if (!key) throw new HttpError(503, 'La detección con IA no está activada: falta la clave de IA (Plataforma → Inteligencia artificial).');
   const form = loadForm(ctx.db, orgId, id);
   const analysis = analyzeDocx(fileOf(ctx, form));
   const outline = analysis.outline.map((rows, t) => rows.map((cells, r) => cells.map((c, ci) => `[${t}.${r}.${ci}]${c.text ? ` ${c.text.slice(0, 60)}` : ' (vacía)'}`).join(' | ')).join('\n')).join('\n---\n');
@@ -183,7 +184,7 @@ export async function aiMapping(ctx, orgId, id) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: process.env.HSEQ_AI_MODEL || 'claude-sonnet-5-5', max_tokens: 2000, messages: [{ role: 'user', content: prompt }] }),
+    body: JSON.stringify({ model: aiModel(), max_tokens: 2000, messages: [{ role: 'user', content: prompt }] }),
     signal: AbortSignal.timeout(60000),
   }).catch(() => null);
   if (!res?.ok) throw new HttpError(502, 'El servicio de IA no respondió. Inténtalo de nuevo o ajusta los campos a mano.');

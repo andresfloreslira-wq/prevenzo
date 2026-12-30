@@ -1,3 +1,4 @@
+import { initAi } from './lib/ai-config.js';
 import { assembleChunks } from './lib/chunked.js';
 import { emergencyOpen } from './lib/emergency-policy.js';
 import http from 'node:http';
@@ -84,6 +85,7 @@ const MIME = {
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export function createApp({ db, dataDir, webDir, now = () => new Date() }) {
+  initAi({ db, dataDir });   // clave y modelo de IA guardados desde Plataforma
   const router = createRouter();
   for (const register of [registerAuth, registerDashboard, registerFindings, registerPeople, registerCharlas, registerInspections, registerReports, registerAdmin, registerFiles, registerRiskmap, registerAccidents, registerNotifications, registerPlatform, registerIper, registerPermits, registerForms, registerSgi, registerPrograms, registerCommittee, registerKpi, registerFormCustom, registerTiles, registerSite, registerCapacity, registerContracts, registerBilling, registerAdvisor, registerSignup, registerCompliance, registerCoupons, registerTrash, registerTrial, registerEmergency, registerRiskplan, registerPush, registerAlerts, registerLoginBanners, registerCargos, registerBodega, registerIntegrations, registerTurnos]) {
     register(router);

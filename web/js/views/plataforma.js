@@ -31,6 +31,7 @@ export async function render(el) {
       <button class="btn" id="p-ref" type="button">🤝 Referidos</button>
       <button class="btn" id="p-lb" type="button">🖼️ Banners del login</button>
       <button class="btn" id="p-fb" type="button">💡 Sugerencias</button>
+      <button class="btn" id="p-ai" type="button">🤖 Inteligencia artificial <span class="pill mute" id="p-ai-st">…</span></button>
       <button class="btn primary" id="p-new" type="button">Nueva empresa</button>`)}
     <div id="p-cap"></div>
     <section class="panel pl-bill" style="margin-bottom:16px">
@@ -87,6 +88,8 @@ export async function render(el) {
   $('#p-visits', el).addEventListener('click', () => openVisits(30));
   $('#p-ref', el).addEventListener('click', () => openReferrals());
   $('#p-lb', el).addEventListener('click', () => openLoginBanners());
+  $('#p-ai', el).addEventListener('click', () => openAi());
+  paintAiPill();
   $('#p-cp', el).addEventListener('click', () => openCoupons());
   $('#p-fb', el).addEventListener('click', async () => {
     const { feedback } = await api.get('/api/platform/feedback');
@@ -716,5 +719,81 @@ function editLoginBanner(b) {
         openLoginBanners();
       } catch (err) { showError(err); }
     });
+  });
+}
+
+// ───────────── Inteligencia artificial: clave de Anthropic, modelo y prueba de conexión ─────────────
+function paintAiPill(st) {
+  const pill = document.getElementById('p-ai-st');
+  if (!pill) return;
+  const put = (x) => { pill.className = `pill ${x.broken ? 'warn' : x.enabled ? 'ok' : 'mute'}`; pill.textContent = x.broken ? 'revisar' : x.enabled ? 'activa' : 'sin clave'; };
+  if (st) { put(st); return; }
+  api.get('/api/platform/ai').then(put).catch(() => { pill.textContent = '—'; });
+}
+
+async function openAi(result = null) {
+  let d;
+  try { d = await api.get('/api/platform/ai'); } catch (err) { showError(err); return; }
+  paintAiPill(d);
+  const models = d.models.some((m) => m.id === d.model) ? d.models : [...d.models, { id: d.model, label: `${d.model} · configurado en el servidor` }];
+  const origin = d.source === 'panel' ? `guardada en este panel${d.updated_by ? ` por ${d.updated_by}` : ''}${d.updated_at ? ` el ${fmtDateTime(d.updated_at)}` : ''}`
+    : d.source === 'env' ? 'tomada de la variable HSEQ_ANTHROPIC_API_KEY del servidor' : '';
+  const drawer = openDrawer(html`${closeButton}<h3>🤖 Inteligencia artificial</h3>
+    <p class="hint">Activa el asistente del SGI, la detección de formatos Word, las sugerencias de charlas, planes de riesgo y emergencia. Usa la API de Anthropic (Claude): se cobra por uso a tu cuenta de Anthropic, no a los clientes.</p>
+    ${d.broken ? html`<div class="banner" role="alert" style="margin:10px 0"><span>⚠️ <b>La clave guardada no se pudo leer</b> (el servidor cambió o falta el archivo de seguridad en la carpeta de datos). Ingrésala de nuevo.</span></div>` : ''}
+    <div class="banner ${d.enabled ? 'ok' : ''}" style="margin:10px 0 14px"><span>${d.enabled
+      ? html`✅ <b>IA activa</b> · clave terminada en <b>…${d.last4}</b>, ${origin}.`
+      : html`⚪ <b>IA sin configurar.</b> El asistente responde en modo orientador (sin IA) y «Detectar con IA» no está disponible.`}</span></div>
+    <form class="form" id="ai-form" autocomplete="off">
+      <label>Clave de la API de Anthropic
+        <input type="password" id="ai-key" name="ai-key" autocomplete="new-password" spellcheck="false" placeholder="${d.source === 'panel' ? 'Déjala vacía para mantener la guardada' : 'sk-ant-…'}">
+      </label>
+      <p class="hint" style="margin:-4px 0 8px">Se crea en <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com → API Keys</a>. Se guarda cifrada y nunca vuelve a mostrarse completa. Pon un límite de gasto mensual en Settings → Limits.</p>
+      <label>Modelo
+        <select id="ai-model">${models.map((m) => html`<option value="${m.id}" ${m.id === d.model ? 'selected' : ''}>${m.label}</option>`)}</select>
+      </label>
+      <div class="actions" style="margin-top:12px;flex-wrap:wrap">
+        <button class="btn primary" type="submit" id="ai-save">Guardar y probar</button>
+        <button class="btn" type="button" id="ai-test">Probar conexión</button>
+        ${d.source === 'panel' ? html`<button class="btn danger-ghost" type="button" id="ai-clear">Quitar la clave</button>` : ''}
+      </div>
+    </form>
+    <div id="ai-result" style="margin-top:14px" aria-live="polite"></div>
+    ${d.source === 'panel' && d.env_key ? html`<p class="hint" style="margin-top:12px">El servidor también tiene la variable HSEQ_ANTHROPIC_API_KEY: mientras haya una clave guardada aquí, se usa la de este panel.</p>` : ''}`);
+  const box = $('#ai-result', drawer);
+  const show = (r) => mount(box, r.ok
+    ? html`<div class="banner ok" style="margin:0"><span>✅ <b>Conexión correcta.</b> Respondió el modelo <b>${r.model}</b> en ${r.ms} ms${r.reply ? html` («${r.reply}»)` : ''}. La IA quedó lista para todas las empresas.</span></div>`
+    : html`<div class="banner" role="alert" style="margin:0"><span>❌ <b>No funcionó.</b> ${r.error}${r.status ? ` (código ${r.status})` : ''}<br>${r.hint ?? ''}</span></div>`);
+  if (result) show(result);
+  const key = () => $('#ai-key', drawer).value.trim();
+  const model = () => $('#ai-model', drawer).value;
+
+  // Guardar y probar: primero se prueba la clave nueva; solo se guarda si responde bien.
+  $('#ai-form', drawer).addEventListener('submit', (e) => {
+    e.preventDefault();
+    busy($('#ai-save', drawer), async () => {
+      try {
+        mount(box, html`<p class="hint">Probando la conexión con Anthropic…</p>`);
+        const k = key();
+        if (!k && !d.enabled) { show({ ok: false, error: 'Pega la clave de Anthropic.', hint: 'Empieza con «sk-ant-».' }); return; }
+        const r = await api.post('/api/platform/ai/test', k ? { key: k, model: model() } : { model: model() });
+        if (!r.ok) { show(r); return; }
+        await api.put('/api/platform/ai', k ? { key: k, model: model() } : { model: model() });
+        toast('Inteligencia artificial configurada.');
+        openAi(r);
+      } catch (err) { mount(box, ''); showError(err); }
+    });
+  });
+  // Probar: usa la clave escrita (sin guardarla) o, si el campo está vacío, la que ya está configurada.
+  $('#ai-test', drawer).addEventListener('click', (e) => busy(e.currentTarget, async () => {
+    try {
+      mount(box, html`<p class="hint">Probando la conexión con Anthropic…</p>`);
+      const k = key();
+      show(await api.post('/api/platform/ai/test', k ? { key: k, model: model() } : { model: model() }));
+    } catch (err) { mount(box, ''); showError(err); }
+  }));
+  $('#ai-clear', drawer)?.addEventListener('click', async () => {
+    if (!(await confirmDanger({ title: '¿Quitar la clave de IA?', text: `Clave terminada en …${d.last4}`, note: d.env_key ? 'Se seguirá usando la clave de la variable HSEQ_ANTHROPIC_API_KEY del servidor.' : 'El asistente vuelve al modo orientador y «Detectar con IA» deja de estar disponible para todas las empresas.', confirmLabel: 'Quitar' }))) return;
+    try { await api.put('/api/platform/ai', { clear_key: true }); toast('Clave de IA quitada.'); openAi(); } catch (err) { showError(err); }
   });
 }
