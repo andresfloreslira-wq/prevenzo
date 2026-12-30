@@ -1,10 +1,12 @@
 // Asistente del SGI: conversa, orienta, corrige y propone metas, registros y documentos.
 // Usa Claude si el servidor tiene HSEQ_ANTHROPIC_API_KEY; si no, responde un orientador local con reglas.
+import { aiEnabled, aiKey, aiModel } from './ai-config.js';
 import { NORMS, REGISTERS, REGISTER_KEYS, cleanData, missingRequired } from './sgi-registers.js';
 import { DOC_KINDS, TEMPLATES, TEMPLATE_KEYS } from './sgi-templates.js';
 import { proposeGoals } from './sgi.js';
 
-export const aiEnabled = () => Boolean(process.env.HSEQ_ANTHROPIC_API_KEY);
+// La clave y el modelo salen de Plataforma → Inteligencia artificial o, si no, de las variables de entorno.
+export { aiEnabled };
 const MAX_PROPOSALS = 6;
 
 // ───────────── Validación de propuestas (vengan de la IA o del orientador) ─────────────
@@ -90,8 +92,8 @@ ${JSON.stringify(context)}`;
 export async function askClaude(system, messages, maxTokens = 1800) {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
-    headers: { 'x-api-key': process.env.HSEQ_ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: process.env.HSEQ_AI_MODEL || 'claude-sonnet-5-5', max_tokens: maxTokens, system, messages }),
+    headers: { 'x-api-key': aiKey(), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: aiModel(), max_tokens: maxTokens, system, messages }),
     signal: AbortSignal.timeout(90000),
   }).catch(() => null);
   if (!res?.ok) return null;
